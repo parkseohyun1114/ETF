@@ -14,7 +14,8 @@ import requests
 
 BASE_URL = "https://data-dbg.krx.co.kr/svc/apis/etp/etf_bydd_trd"
 COLS = {"BAS_DD": "일자", "ISU_CD": "종목코드", "ISU_NM": "종목명", "TDD_CLSPRC": "종가",
-        "NAV": "NAV", "ACC_TRDVOL": "거래량", "INVSTASST_NETASST_TOTAMT": "순자산총액"}
+        "NAV": "NAV", "ACC_TRDVOL": "거래량", "INVSTASST_NETASST_TOTAMT": "순자산총액",
+        "FLUC_RT_IDX": "지수등락률"}
 KEEP = list(COLS.values())
 
 
@@ -81,7 +82,7 @@ def fetch_day(bas_dd: str, key: str) -> pd.DataFrame:
     if df.empty:
         return pd.DataFrame(columns=KEEP)
     df = df[KEEP].copy()
-    for c in ["종가", "NAV", "거래량", "순자산총액"]:
+    for c in ["종가", "NAV", "거래량", "순자산총액", "지수등락률"]:
         df[c] = num(df[c])
     df["일자"] = pd.to_datetime(df["일자"].astype(str), format="%Y%m%d")
     return df.dropna(subset=["종가", "NAV"])
