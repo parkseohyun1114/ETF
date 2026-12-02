@@ -68,6 +68,8 @@ table.hist {{ width: 100%; border-collapse: collapse; font-size: .9rem; }}
 table.hist th {{ font-weight: 500; color: {SUB}; text-align: right; padding: .45rem 0; border-bottom: 1px solid {INK}; }}
 table.hist th:first-child, table.hist td:first-child {{ text-align: left; }}
 table.hist td {{ text-align: right; padding: .5rem 0; border-bottom: 1px solid {LINE}; }}
+.sub2 {{ font-size: .8rem; color: {SUB}; font-weight: 400; margin-top: .15rem; }}
+.say2 {{ font-size: .92rem; color: #3A3F45; margin: .2rem 0 .4rem; line-height: 1.55; }}
 .note {{ font-size: .8rem; color: {SUB}; line-height: 1.55; margin-top: .5rem; }}
 </style>
 """, unsafe_allow_html=True)
@@ -89,9 +91,9 @@ raw, err = load(offline, core.ENGINE_VERSION)
 
 def signals(code: str, window: int) -> pd.DataFrame:
     t = core.add_signals(raw[raw["종목코드"] == code], window=window).reset_index(drop=True)
+    t = core.add_causes(t, window)
     t["전일대비"] = t["종가"].diff()
-    t["거래량배수"] = t["거래량"] / t["거래량"].shift(1).rolling(window, min_periods=window).mean()
-    t["지수변동"] = t["지수등락률"].abs() if "지수등락률" in t else np.nan
+    t["이평"] = t["종가"].rolling(20, min_periods=20).mean()
     t["하한"] = t["기준평균"] - core.Z_TH * t["기준표준편차"]
     t["상한"] = t["기준평균"] + core.Z_TH * t["기준표준편차"]
     return t
@@ -158,7 +160,7 @@ st.markdown(f"""
 # ---------------------------------------------------------------- 차트
 c1, c2 = st.columns([1, 1])
 mode = c1.segmented_control("차트", ["가격", "괴리율"], default="가격", label_visibility="collapsed") or "가격"
-period = c2.segmented_control("기간", list(PERIODS), default="1년", label_visibility="collapsed") or "1년"
+period = c2.segmented_control("기간", list(PERIODS), default="3개월", label_visibility="collapsed") or "1년"
 days = PERIODS[period]
 last_day = t_all["일자"].max()
 t = t_all if days is None else t_all[t_all["일자"] > last_day - timedelta(days=days)]
@@ -166,13 +168,24 @@ risk = t[t["위험일"]]
 
 fig = go.Figure()
 if mode == "가격":
-    fig.add_trace(go.Scatter(x=t["일자"], y=t["NAV"], name="NAV (실제 가치)",
-                             line=dict(color=NAVC, width=1.5, dash="dot"), hovertemplate="NAV %{y:,.0f}원<extra></extra>"))
-    fig.add_trace(go.Scatter(x=t["일자"], y=t["종가"], name="종가", line=dict(color=DOWN, width=2),
-                             hovertemplate="종가 %{y:,.0f}원<extra></extra>"))
-    fig.add_trace(go.Scatter(x=risk["일자"], y=risk["종가"], name="위험일", mode="markers",
-                             marker=dict(color=RISK, size=9, line=dict(color="#fff", width=2)),
+    has_ohlc = {"시가", "고가", "저가"} <= set(t.columns) and t["시가"].notna().any()
+    if has_ohlc:
+        fig.add_trace(go.Candlestick(x=t["일자"], open=t["시가"], high=t["고가"], low=t["저가"], close=t["종가"],
+                                     name="가격", increasing=dict(line=dict(color=UP, width=1), fillcolor=UP),
+                                     decreasing=dict(line=dict(color=DOWN, width=1), fillcolor=DOWN),
+                                     hoverinfo="x+y"))
+        top = risk["고가"] * 1.04
+    else:
+        fig.add_trace(go.Scatter(x=t["일자"], y=t["종가"], name="종가", line=dict(color=DOWN, width=2)))
+        top = risk["종가"]
+    fig.add_trace(go.Scatter(x=t["일자"], y=t["이평"], name="20일 이동평균", line=dict(color="#3FAE5A", width=1.3),
+                             hovertemplate="20일 평균 %{y:,.0f}원<extra></extra>"))
+    fig.add_trace(go.Scatter(x=t["일자"], y=t["NAV"], name="NAV", line=dict(color=NAVC, width=1.2, dash="dot"),
+                             hovertemplate="NAV %{y:,.0f}원<extra></extra>"))
+    fig.add_trace(go.Scatter(x=risk["일자"], y=top, name="위험일", mode="markers",
+                             marker=dict(color=RISK, size=10, symbol="triangle-down", line=dict(color="#fff", width=1)),
                              customdata=risk["괴리율"], hovertemplate="위험일 괴리율 %{customdata:+.2f}%<extra></extra>"))
+    fig.update_xaxes(rangeslider_visible=False, rangebreaks=[dict(bounds=["sat", "mon"])])
     fig.update_yaxes(tickformat=",", ticksuffix="원")
 else:
     fig.add_trace(go.Scatter(x=t["일자"], y=t["상한"], line=dict(width=0), hoverinfo="skip", showlegend=False))
@@ -185,18 +198,95 @@ else:
                              hovertemplate="위험일 %{y:+.2f}%<extra></extra>"))
     fig.add_hline(y=0, line_color="#C4C8CD", line_width=1)
     fig.update_yaxes(ticksuffix="%")
-fig.update_layout(height=290, margin=dict(l=0, r=0, t=8, b=0), plot_bgcolor="white", paper_bgcolor="white",
+fig.update_layout(height=320, margin=dict(l=0, r=0, t=8, b=0), plot_bgcolor="white", paper_bgcolor="white",
                   hovermode="x unified", font=dict(family="Noto Sans KR, sans-serif", size=12, color=SUB),
                   legend=dict(orientation="h", y=1.1, x=0, font=dict(color=INK)))
 fig.update_xaxes(showgrid=False, tickformat="%y.%m", linecolor=LINE)
 fig.update_yaxes(gridcolor="#F0F1F3", side="right")
 st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-st.markdown(f'<div class="note">빨간 점은 괴리율이 평소 범위를 크게 넘은 위험일이에요. '
+st.markdown(f'<div class="note">빨간 표시는 괴리율이 평소 범위를 크게 넘은 위험일이에요. '
             f'이 기간에 {len(risk)}일 있었어요.</div>', unsafe_allow_html=True)
 
-# ---------------------------------------------------------------- 투자 정보
+# ---------------------------------------------------------------- 괴리율 원인 점검
 yr = t_all[t_all["일자"] > last_day - timedelta(days=365)]
 yr_risk = yr[yr["위험일"]]
+st.markdown('<h3 class="sec">괴리율 원인 점검</h3>', unsafe_allow_html=True)
+choices = [t_all.index[-1]] + list(yr_risk.index[::-1])
+pick = st.selectbox("점검할 날", choices, label_visibility="collapsed",
+                    format_func=lambda i: (f"오늘 ({t_all.at[i, '일자']:%Y.%m.%d})" if i == t_all.index[-1]
+                                           else f"위험일 {t_all.at[i, '일자']:%Y.%m.%d}  괴리율 {t_all.at[i, '괴리율']:+.2f}%"))
+r = t_all.loc[pick]
+flags = core.cause_flags(r)
+
+
+def lp_text(r):
+    a, b = r["좌수변화"], r["좌수변화_다음날"]
+    if pd.isna(a):
+        return "–"
+    s = f"상장좌수 오늘 {a:+.2f}%"
+    if pd.notna(b):
+        s += f", 다음 날 {b:+.2f}%"
+    return s
+
+
+rows_c = [
+    ("시장 수급", "매수 쏠림",
+     "–" if pd.isna(r["초과상승"]) else f"가격 {r['가격등락']:+.2f}%, NAV {r['NAV등락']:+.2f}%",
+     (f"가격이 NAV보다 {r['초과상승']:.1f}%p 강했어요. 사려는 쪽이 몰렸다는 뜻이에요" if flags["매수 쏠림"]
+      else "가격과 NAV가 비슷하게 움직였어요")),
+    ("거래량", "거래량",
+     "–" if pd.isna(r["거래량배수"]) else f"평소의 {r['거래량배수']:.1f}배",
+     "평소보다 많이 거래됐어요" if flags["거래량"] else "평소 수준이에요"),
+    ("호가 상황", "가격 변동 폭",
+     "–" if pd.isna(r["변동폭배수"]) else f"하루 폭 {r['변동폭']:.1f}% (평소의 {r['변동폭배수']:.1f}배)",
+     "호가가 얇았을 수 있어요" if flags["가격 변동 폭"] else "평소 수준이에요"),
+    ("LP 활동", "LP 설정",
+     lp_text(r),
+     ("괴리가 높은데 새로 만든 주식이 없어요" if flags["LP 설정"]
+      else "새 주식을 만들어 공급했어요" if (r["좌수변화"] > 0 or (pd.notna(r["좌수변화_다음날"]) and r["좌수변화_다음날"] > 0))
+      else "괴리가 낮아 설정이 필요 없었어요")),
+]
+body = ""
+for name, key, val, msg in rows_c:
+    on = flags[key]
+    pill = f'<span class="badge {"risk" if on else "ok"}">{"신호" if on else "보통"}</span>'
+    body += (f'<tr><td class="k">{name}<div class="sub2">{msg}</div></td>'
+             f'<td class="v num">{val}<div class="sub2">{pill}</div></td></tr>')
+n_on = sum(flags.values())
+lead = (f"이날 괴리율은 {r['괴리율']:+.2f}%로 "
+        + ("위험일이었어요. " if r["위험일"] else "평소 범위 안이었어요. ")
+        + (f"네 가지 중 {n_on}가지 신호가 함께 나타났어요." if n_on else "함께 나타난 신호는 없어요."))
+st.markdown(f'<div class="say2">{lead}</div><table class="info">{body}</table>'
+            '<div class="note">KRX 일별 데이터에는 투자자별 매매와 호가창이 없어서, 같은 날의 가격·NAV·고가·저가·'
+            '상장좌수로 대신 쟀어요. 신호가 함께 나타났다는 뜻이지 원인이라고 단정할 수는 없어요.</div>',
+            unsafe_allow_html=True)
+
+# ---------------------------------------------------------------- 원인 분석 (1년)
+normal = yr[~yr["위험일"] & yr["Z"].notna()]
+st.markdown('<h3 class="sec">최근 1년, 위험일엔 어떤 신호가 많았나</h3>', unsafe_allow_html=True)
+if len(yr_risk) < 2:
+    st.markdown('<div class="note">위험일이 2일 이상 있어야 비교할 수 있어요.</div>', unsafe_allow_html=True)
+else:
+    fl_r = pd.DataFrame([core.cause_flags(x) for _, x in yr_risk.iterrows()])
+    fl_n = pd.DataFrame([core.cause_flags(x) for _, x in normal.iterrows()])
+    mets = {"매수 쏠림": "초과상승", "거래량": "거래량배수", "가격 변동 폭": "변동폭배수", "LP 설정": "좌수변화"}
+    labels = {"매수 쏠림": "시장 수급", "거래량": "거래량", "가격 변동 폭": "호가 상황", "LP 설정": "LP 공급 부족"}
+    body = ""
+    for k in mets:
+        a1, b1 = int(fl_r[k].sum()), int(len(fl_r) - fl_r[k].sum())
+        a2, b2 = int(fl_n[k].sum()), int(len(fl_n) - fl_n[k].sum())
+        p = stats.fisher_exact([[a1, b1], [a2, b2]], alternative="greater").pvalue
+        body += (f'<tr><td>{labels[k]}</td><td class="num">{fl_r[k].mean() * 100:.0f}%</td>'
+                 f'<td class="num">{fl_n[k].mean() * 100:.0f}%</td>'
+                 f'<td>{"있음" if p < 0.05 else "없음"}</td></tr>')
+    st.markdown(f'<table class="hist"><tr><th>신호</th><th>위험일</th><th>평소</th><th>뚜렷한 차이</th></tr>{body}</table>'
+                f'<div class="note">위험일 {len(yr_risk)}일과 평소 {len(normal)}일 중 신호가 뜬 날의 비율이에요. '
+                '뚜렷한 차이는 위험일에 신호가 더 자주 떴는지 Fisher 정확검정으로 확인해 p &lt; 0.05일 때 "있음"이에요. '
+                '시장 수급 신호는 "괴리가 가격이 뛰어서 생겼나, NAV가 떨어져서 생겼나"를 가르는 것이라 '
+                '위험일에 높게 나오는 게 자연스러워요.</div>',
+                unsafe_allow_html=True)
+
+# ---------------------------------------------------------------- 투자 정보
 last_risk = t_all.loc[t_all["위험일"], "일자"].max()
 info = [
     ("NAV (실제 가치)", f"{now['NAV']:,.2f}원"),
@@ -225,30 +315,6 @@ else:
                 f'<div class="note">최근 1년. 대부분 며칠 안에 괴리율이 평소 수준으로 돌아왔어요. '
                 f'위험일에 샀다면 그만큼 비싸게 산 셈이에요.</div>', unsafe_allow_html=True)
 
-# ---------------------------------------------------------------- 더 보기 (분석)
-with st.expander("위험일에는 무엇이 달랐나요?"):
-    normal = yr[~yr["위험일"] & yr["Z"].notna()]
-
-    def mean_cell(s, fmt):
-        s = s.dropna()
-        return fmt(s.mean()) if len(s) else "–"
-
-    def sig(col):
-        x, y = yr_risk[col].dropna(), normal[col].dropna()
-        if len(x) < 2 or len(y) < 2:
-            return "–"
-        return "있음" if stats.mannwhitneyu(x, y).pvalue < 0.05 else "없음"
-
-    items = [("거래량 (평소 대비)", "거래량배수", lambda v: f"{v:.2f}배"),
-             ("기초지수 하루 변동 폭", "지수변동", lambda v: f"{v:.2f}%"),
-             ("5일 뒤 괴리율 변화", "괴리변화5", lambda v: f"{v:+.2f}%p")]
-    body = "".join(f'<tr><td>{lab}</td><td class="num">{mean_cell(yr_risk[c], f)}</td>'
-                   f'<td class="num">{mean_cell(normal[c], f)}</td><td>{sig(c)}</td></tr>' for lab, c, f in items)
-    st.markdown(f'<table class="hist"><tr><th>최근 1년 평균</th><th>위험일</th><th>평소</th><th>뚜렷한 차이</th></tr>{body}</table>'
-                f'<div class="note">위험일 {len(yr_risk)}일과 평소 {len(normal)}일을 비교했어요. 뚜렷한 차이 "있음"은 '
-                f'Mann-Whitney 검정 p &lt; 0.05라는 뜻이에요. 같은 날 함께 나타났다는 뜻일 뿐, 거래량이나 지수 변동이 '
-                f'괴리의 원인이라고 단정할 수는 없어요.</div>', unsafe_allow_html=True)
-
 with st.expander("판정 기준 바꾸기"):
     st.slider("평소 범위를 정하는 기간 (거래일)", 10, 60, core.WINDOW, step=5, key="window",
               help="짧으면 작은 변화에도 위험일이 많이 잡히고, 길면 서서히 커지는 괴리를 늦게 잡아요. 기본값은 20일이에요.")
@@ -256,5 +322,8 @@ with st.expander("판정 기준 바꾸기"):
         '<div class="note">괴리율 = (종가 − NAV) ÷ NAV × 100<br>'
         '평소 범위 = 그날을 뺀 직전 기간 괴리율의 평균 ± 표준편차 2배<br>'
         '위험일 = 괴리율이 양수이면서 평소 범위 위쪽을 넘은 날 (Z &gt; 2)<br>'
+        '원인 신호: 매수 쏠림 = 가격 등락률 − NAV 등락률 ≥ 1%p, 거래량 = 직전 평균의 1.5배 이상, '
+        '호가 상황 = 하루 (고가 − 저가) ÷ 종가가 직전 평균의 1.5배 이상, '
+        'LP 공급 부족 = 괴리율이 양수인데 그날과 다음 날 모두 상장좌수가 늘지 않음<br>'
         '데이터: KRX 공식 Open API ETF 일별매매정보. 휴장일 빈 행과 거래량 0인 날은 판정에서 뺐어요.<br>'
         '인터넷이 안 될 때는 주소 끝에 ?offline=1 을 붙이면 저장된 데이터로 열려요.</div>', unsafe_allow_html=True)
