@@ -1,6 +1,6 @@
 [theme]
 base = "light"
-primaryColor = "#E45756"
+primaryColor = "#8A6A00"
 
 [server]
 headless = true
