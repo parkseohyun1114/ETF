@@ -267,3 +267,14 @@ def cause_flags(r) -> dict:
     f["LP 설정"] = (r["괴리율"] > 0 and pd.notna(r["좌수변화"])
                    and r["좌수변화"] <= 0 and not (pd.notna(r["좌수변화_다음날"]) and r["좌수변화_다음날"] > 0))
     return f
+
+
+def cause_flags_df(t: pd.DataFrame) -> pd.DataFrame:
+    """cause_flags를 표 전체에 한 번에 적용 (전체 ETF 비교용)."""
+    nxt = t["좌수변화_다음날"]
+    return pd.DataFrame({
+        "매수 쏠림": t["초과상승"] >= 1.0,
+        "거래량": t["거래량배수"] >= 1.5,
+        "가격 변동 폭": t["변동폭배수"] >= 1.5,
+        "LP 설정": (t["괴리율"] > 0) & t["좌수변화"].notna() & (t["좌수변화"] <= 0) & ~(nxt > 0),
+    }, index=t.index)
