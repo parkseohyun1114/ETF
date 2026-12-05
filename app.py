@@ -26,7 +26,7 @@ ETFS = {  # 분석 대상 3종 + 대조군
     "069500": "KODEX 200",
 }
 # 국내 시세 관례: 상승 빨강, 하락 파랑. 위험일 표시는 상승 빨강과 구분되게 한 단계 진한 빨강.
-BRAND, BRAND_INK = "#F7C531", "#8A6A00"   # 서현증권 상징색(노랑)과 흰 바탕 위 글씨용 진한 금색
+BRAND, BRAND_INK = "#F7C531", "#8A6A00"   # 포착증권 상징색(노랑)과 흰 바탕 위 글씨용 진한 금색
 UP, DOWN, INK, SUB, LINE, RISK, NAVC = "#E5262B", "#1E5FD1", "#1A1A1A", "#7B8087", "#E8E9EB", "#B3121D", "#8E949B"
 PERIODS = {"3개월": 91, "6개월": 182, "1년": 365, "전체": None}
 
@@ -131,7 +131,7 @@ def color_of(v):
 
 
 # ---------------------------------------------------------------- 종목 선택
-st.markdown('<div class="brandbar"><span class="wm">서현증권</span><span class="svc">시장 왜곡 포착기</span></div>',
+st.markdown('<div class="brandbar"><span class="wm">포착증권</span><span class="svc">시장 왜곡 포착기</span></div>',
             unsafe_allow_html=True)
 if "code" not in st.session_state:
     st.session_state.code = "412570"
@@ -404,6 +404,6 @@ with st.expander("판정 기준 바꾸기"):
         '데이터: KRX 공식 Open API ETF 일별매매정보. 휴장일 빈 행과 거래량 0인 날은 판정에서 뺐어요.<br>'
         '인터넷이 안 될 때는 주소 끝에 ?offline=1 을 붙이면 저장된 데이터로 열려요.</div>', unsafe_allow_html=True)
 
-st.markdown('<div class="foot">서현증권은 ENG3510 인공지능을 위한 데이터 분석 수업 프로젝트를 위해 만든 가상 서비스이며, '
+st.markdown('<div class="foot">포착증권은 ENG3510 인공지능을 위한 데이터 분석 수업 프로젝트를 위해 만든 가상 서비스이며, '
             '실제 증권사가 아닙니다. 투자 권유가 아니며, 데이터는 KRX 공식 Open API의 일별 장 마감 값입니다.</div>',
             unsafe_allow_html=True)
