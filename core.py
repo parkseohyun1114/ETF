@@ -19,7 +19,7 @@ from krx_api import fetch_day, weekdays, kst_today, KRXError
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "etf_daily.parquet")
 # 신호 계산 방식(컬럼)이 바뀔 때마다 올린다. app.py의 캐시 키에 들어가서,
 # 재배포 후 옛 형식의 캐시가 남아 KeyError가 나는 것을 막는다.
-ENGINE_VERSION = 3
+ENGINE_VERSION = 5
 WINDOW = 20
 Z_TH = 2.0
 H = [1, 5, 20]
@@ -222,3 +222,59 @@ def check_report(df_raw: pd.DataFrame) -> pd.DataFrame:
         rows.append({"종목코드": code, "종목명": s["종목명"].iloc[-1], "거래일": len(s),
                      "보고서 위험일": exp, "앱 재계산": n, "결과": "✅ 일치" if n == exp else "❌ 불일치"})
     return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------- 괴리율 원인 지표
+# KRX 일별 데이터에는 투자자별 매매·호가창이 없어서, 같은 응답의 값으로 대신 잰다(대리 지표).
+CAUSES = {
+    "매수 쏠림": "가격이 NAV보다 더 오른 정도(%p). 사려는 사람이 몰리면 가격이 가치보다 먼저 뛴다.",
+    "거래량": "직전 평균 대비 거래량 배수.",
+    "가격 변동 폭": "하루 (고가 − 저가) ÷ 종가를 직전 평균과 비교한 배수. 호가가 얇을수록 커진다(호가 상황의 간접 지표).",
+    "LP 설정": "상장좌수 변화율(%). LP·AP가 새 주식을 만들어(설정) 팔면 늘어난다. 괴리가 높은데 늘지 않으면 공급이 따라가지 못한 것.",
+}
+
+
+def add_causes(t: pd.DataFrame, window: int = WINDOW) -> pd.DataFrame:
+    """한 종목 시계열(add_signals 결과)에 원인 지표를 붙인다."""
+    t = t.copy()
+    base = lambda s: s.shift(1).rolling(window, min_periods=window).mean()
+    t["가격등락"] = t["종가"].pct_change() * 100
+    t["NAV등락"] = t["NAV"].pct_change() * 100
+    t["초과상승"] = t["가격등락"] - t["NAV등락"]                      # 매수 쏠림
+    t["거래량배수"] = t["거래량"] / base(t["거래량"])
+    if {"고가", "저가"} <= set(t.columns):
+        rng = (t["고가"] - t["저가"]) / t["종가"] * 100
+        t["변동폭"] = rng.where(t["거래량"] > 0)
+        t["변동폭배수"] = t["변동폭"] / base(t["변동폭"])
+    else:
+        t["변동폭"] = t["변동폭배수"] = np.nan
+    if "상장좌수" in t.columns:
+        t["좌수변화"] = t["상장좌수"].pct_change() * 100                # 오늘 설정(+)/환매(−)
+        t["좌수변화_다음날"] = t["좌수변화"].shift(-1)                   # 설정은 하루 늦게 반영되기도 함
+    else:
+        t["좌수변화"] = t["좌수변화_다음날"] = np.nan
+    t["지수변동"] = t["지수등락률"].abs() if "지수등락률" in t.columns else np.nan
+    return t
+
+
+def cause_flags(r) -> dict:
+    """한 날의 원인 지표를 초보자용 판정(높음/보통)으로 바꾼다."""
+    f = {}
+    f["매수 쏠림"] = pd.notna(r["초과상승"]) and r["초과상승"] >= 1.0
+    f["거래량"] = pd.notna(r["거래량배수"]) and r["거래량배수"] >= 1.5
+    f["가격 변동 폭"] = pd.notna(r["변동폭배수"]) and r["변동폭배수"] >= 1.5
+    # 괴리가 양수로 큰데 오늘·다음 날 모두 상장좌수가 늘지 않았으면 LP 공급 부족 의심
+    f["LP 설정"] = (r["괴리율"] > 0 and pd.notna(r["좌수변화"])
+                   and r["좌수변화"] <= 0 and not (pd.notna(r["좌수변화_다음날"]) and r["좌수변화_다음날"] > 0))
+    return f
+
+
+def cause_flags_df(t: pd.DataFrame) -> pd.DataFrame:
+    """cause_flags를 표 전체에 한 번에 적용 (전체 ETF 비교용)."""
+    nxt = t["좌수변화_다음날"]
+    return pd.DataFrame({
+        "매수 쏠림": t["초과상승"] >= 1.0,
+        "거래량": t["거래량배수"] >= 1.5,
+        "가격 변동 폭": t["변동폭배수"] >= 1.5,
+        "LP 설정": (t["괴리율"] > 0) & t["좌수변화"].notna() & (t["좌수변화"] <= 0) & ~(nxt > 0),
+    }, index=t.index)
