@@ -146,8 +146,6 @@ table.info td.v {{ text-align: right; color: {INK}; font-weight: 500; }}
 .sig {{ display: grid; grid-template-columns: auto auto 1fr; gap: .5rem; align-items: baseline; padding: .45rem 0; border-top: 1px solid #F0F1F3; font-size: .86rem; }}
 .sig b {{ font-weight: 700; color: {INK}; white-space: nowrap; }}
 .sig span:last-child {{ color: #3A3F45; }}
-.stButton button {{ border-color: #E3B9BC; color: {RISK}; }}
-.stButton button p {{ color: {RISK}; font-weight: 500; }}
 [data-testid="stExpander"] summary p {{ font-size: .92rem; font-weight: 500; }}
 .note-card {{ border: 1px solid {LINE}; border-top: 4px solid {BRAND}; border-radius: 4px; padding: .9rem 1rem 1rem; margin-top: .9rem; }}
 .nc-top {{ display: flex; justify-content: space-between; font-size: .75rem; color: {SUB}; padding-bottom: .55rem; border-bottom: 1px solid #F0F1F3; }}
@@ -183,6 +181,19 @@ table.info td.v {{ text-align: right; color: {INK}; font-weight: 500; }}
 .sec-row {{ display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .3rem; }}
 .kpi {{ font-size: .8rem; color: {SUB}; }}
 .kpi b {{ color: {INK}; }}
+.fair {{ display: flex; align-items: baseline; gap: .5rem; flex-wrap: wrap; font-size: .9rem; margin-top: .2rem; }}
+.fair span {{ color: {SUB}; }}
+.fair b {{ font-size: 1.05rem; color: {INK}; }}
+.fair em {{ font-style: normal; font-size: .78rem; color: {SUB}; }}
+.st-key-order [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; align-items: flex-end; gap: .5rem; }}
+.st-key-order [data-testid="stColumn"] {{ min-width: 0 !important; width: auto !important; flex: 1.5 1 0 !important; }}
+.st-key-order [data-testid="stColumn"]:nth-child(2) {{ flex: 1 1 0 !important; }}
+.st-key-buy button {{ background: {RISK} !important; border-color: {RISK} !important; height: 2.6rem; }}
+.st-key-buy button p {{ color: #fff !important; font-weight: 700; font-size: 1rem; }}
+.dlg-w {{ font-size: 1.15rem; font-weight: 700; color: {RISK}; margin-bottom: .4rem; }}
+.dlg-ok {{ font-size: 1.15rem; font-weight: 700; color: #2E7D4F; margin-bottom: .4rem; }}
+.dlg-t {{ font-size: .95rem; line-height: 1.6; color: {INK}; }}
+.dlg-f {{ background: #FFF8DC; border-radius: 4px; padding: .6rem .75rem; margin: .8rem 0 .4rem; font-size: .9rem; }}
 </style>
 """, unsafe_allow_html=True)
 
@@ -389,6 +400,48 @@ html(f"""
   </div>
   <div class="nc-sig"><span class="nc-sl">괴리 신호</span>{chips}</div>
 </div>""")
+
+# ---------------------------------------------------------------- 주문 체크 (모의 주문 + 적정 매수가)
+def tick_floor(v):
+    u = 5 if v >= 2000 else 1          # ETF 호가 단위
+    return int(v // u * u)
+
+
+fair = tick_floor(nav * (1 + hi / 100)) if pd.notna(hi) else None
+html('<div class="band"></div><h3 class="sec">주문 체크</h3>')
+oa, ob = st.container(key="order").columns([1.5, 1])
+amt = oa.number_input("주문 금액 (만 원)", min_value=1, max_value=100000, value=500, step=50, key="amt")
+buy = ob.button("매수", type="primary", use_container_width=True, key="buy")
+extra = amt * 10000 * gap / (100 + gap)
+if fair:
+    ok = px <= fair
+    html(f'<div class="fair num"><span>적정 매수가</span><b>{fair:,}원 이하</b>'
+         f'<em>{"현재가가 적정 매수가 안이에요" if ok else f"현재가보다 {px - fair:,.0f}원 낮게 지정가 주문"}</em></div>')
+
+
+@st.dialog("주문 확인")
+def confirm():
+    if r["위험일"]:
+        html(f'<div class="dlg-w">고평가 구간 매수 주의</div>'
+             f'<div class="dlg-t">{escape(ETF_NAME)}의 괴리율이 <b>{gap:+.2f}%</b>예요. '
+             f'{amt:,}만 원을 지금 가격에 사면 실제 가치보다 <b>약 {extra:,.0f}원</b>을 더 내요.</div>'
+             + (f'<div class="dlg-f num">적정 매수가 <b>{fair:,}원</b> 이하로 지정가 주문을 권해요.</div>' if fair else ""))
+    else:
+        html(f'<div class="dlg-ok">괴리 부담이 크지 않아요</div>'
+             f'<div class="dlg-t">괴리율 {gap:+.2f}%, 평소 범위 안이에요. {amt:,}만 원 기준 차이는 약 {abs(extra):,.0f}원이에요.</div>')
+    c1, c2 = st.columns(2)
+    if c1.button("지정가로 바꾸기" if r["위험일"] else "취소", use_container_width=True):
+        st.session_state.toast = "모의 주문이에요. 실제 주문은 나가지 않아요."
+        st.rerun()
+    if c2.button("그래도 매수" if r["위험일"] else "매수", type="primary", use_container_width=True):
+        st.session_state.toast = "모의 주문이에요. 실제 주문은 나가지 않아요."
+        st.rerun()
+
+
+if buy:
+    confirm()
+if "toast" in st.session_state:
+    st.toast(st.session_state.pop("toast"))
 
 # ---------------------------------------------------------------- 1년 괴리율 막대
 saves = -yr_risk["괴리변화1"].dropna()
