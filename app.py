@@ -129,7 +129,7 @@ table.info td.v {{ text-align: right; color: {INK}; font-weight: 500; }}
 .lg i.dash {{ height: 0; border-top: 2px dotted; }}
 .lg i.dot {{ width: 8px; height: 8px; border-radius: 50%; }}
 .lg i.ring {{ width: 6px; height: 6px; border-radius: 50%; border: 2px solid; background: #fff; }}
-.lg i.box {{ width: 14px; height: 9px; background: rgba(30,95,209,0.14); }}
+.lg i.box {{ width: 10px; height: 10px; border-radius: 2px; background: rgba(30,95,209,0.14); }}
 .st-key-stepper [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; gap: .4rem; }}
 .st-key-stepper [data-testid="stColumn"] {{ min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }}
 .st-key-stepper [data-testid="stColumn"]:nth-child(2) {{ flex: .55 1 0 !important; }}
@@ -291,6 +291,41 @@ def gap_chart(t, days, focus=None, h=430):
 
 
 
+def gap_bars(t, focus=None, h=300):
+    """괴리율 막대: 평소 상단(점선)을 넘은 날 = 빨강(하루 대기), 평소 하단 아래 = 파랑(싸게 살 기회), 나머지 = 회색."""
+    t = t.copy()
+    t["x"] = t["일자"].dt.strftime("%y.%m.%d")
+    col = np.where(t["위험일"], RISK, np.where(t["괴리율"] < t["하한"], DOWN, "#C9CDD2"))
+    fig = go.Figure()
+    fig.add_trace(go.Bar(x=t["x"], y=t["괴리율"], marker=dict(color=col, line_width=0),
+                         customdata=t["상한"], hovertemplate="%{x}  괴리율 %{y:+.2f}%<br>평소 상단 %{customdata:+.2f}%<extra></extra>"))
+    fig.add_trace(go.Scatter(x=t["x"], y=t["상한"], mode="lines", line=dict(color=INK, width=1.2, dash="dot", shape="hv"),
+                             hoverinfo="skip"))
+    fig.add_hline(y=0, line_color="#8E949B", line_width=1)
+    e = t.iloc[-1]
+    fig.add_annotation(x=e["x"], y=e["상한"], text="평소 상단", xanchor="left", showarrow=False, xshift=6,
+                       font=dict(color=INK, size=11))
+    if focus is not None:
+        f = t[t["일자"] == focus].iloc[0]
+        fig.add_annotation(x=f["x"], y=f["괴리율"], text=f"{focus:%m.%d}  {f['괴리율']:+.2f}%", showarrow=True, arrowhead=0,
+                           ax=0, ay=-26, font=dict(color=RISK, size=12), arrowcolor=RISK)
+        nx = t[t["일자"] > focus].head(1)
+        if len(nx):
+            n = nx.iloc[0]
+            fig.add_annotation(x=n["x"], y=n["괴리율"], text=f"다음 날 {n['괴리율']:+.2f}%", showarrow=True, arrowhead=0,
+                               ax=34, ay=26 if n["괴리율"] >= 0 else 22, font=dict(color=INK, size=11), arrowcolor="#8E949B")
+    fig.update_layout(height=h, margin=dict(l=0, r=62, t=30, b=0), plot_bgcolor="white", paper_bgcolor="white",
+                      showlegend=False, bargap=0.25, hovermode="closest",
+                      font=dict(family="Noto Sans KR, sans-serif", size=11, color=SUB))
+    step = max(1, len(t) // 4)
+    tv = list(t["x"].iloc[::step])
+    fig.update_xaxes(type="category", showgrid=False, linecolor=LINE, ticks="", tickvals=tv, ticktext=[v[3:] for v in tv])
+    fig.update_yaxes(gridcolor="#F1F2F4", ticksuffix="%", zeroline=False, side="left", nticks=5)
+    html(f'<div class="lg"><i class="box" style="background:{RISK}"></i>하루 대기<i class="box" style="background:{DOWN}"></i>싸게 살 기회'
+         f'<i class="box" style="background:#C9CDD2"></i>평소 수준<i class="dash" style="border-color:{INK}"></i>평소 상단</div>')
+    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+
+
 # ---------------------------------------------------------------- 상단 바 · 종목 검색
 html('<div class="top"><span class="logo"><i></i>포착증권</span><span class="svc">ETF 괴리율 노트</span></div>')
 codes = list(ETFS) + [c for c in NAMES.index if c not in ETFS]
@@ -368,24 +403,24 @@ if past:
 <div class="af-s">그날 사지 않고 다음 날 샀다면 100만 원당 <b>{abs(saved):,.0f}원 {"아꼈어요" if good else "더 냈어요"}</b>.</div></div>""")
 
 # ---------------------------------------------------------------- 그래프
-html('<div class="band"></div><h3 class="sec">가격과 괴리율 흐름</h3>')
+html('<div class="band"></div><h3 class="sec">매일의 괴리율</h3>'
+     '<div class="say2">막대 하나가 하루예요. 점선(평소 상단)을 넘어 빨간 날이 \'하루 대기\' 의견이 나온 날이에요.</div>')
 if past:
     pos = t_all.index.get_loc(pick)
-    t = t_all.iloc[max(0, pos - 40): pos + 20]
-    gap_chart(t, 91, focus=r["일자"], h=400)
+    gap_bars(t_all.iloc[max(0, pos - 30): pos + 12], focus=r["일자"])
 else:
-    days = PERIODS[st.segmented_control("기간", list(PERIODS), default="6개월", key="p1",
-                                        label_visibility="collapsed") or "6개월"]
-    t = t_all if days is None else t_all[t_all["일자"] > last_day - timedelta(days=days)]
-    gap_chart(t, days, h=400)
-html('<div class="note" style="margin-top:0">빨간 띠는 평소보다 크게 비싸게 거래된 날(위험일), 파란 띠는 이 종목의 평소 괴리율 범위예요.</div>')
+    days = PERIODS[st.segmented_control("기간", ["1개월", "3개월", "6개월", "1년"], default="3개월", key="p1",
+                                        label_visibility="collapsed") or "3개월"]
+    gap_bars(t_all[t_all["일자"] > last_day - timedelta(days=days)])
 
 # 이 종목 기록 한 줄
 saves = -yr_risk["괴리변화1"].dropna()
 if len(saves):
-    html(f'<div class="rec">지난 1년, 이 종목이 크게 비쌌던 날은 <b>{len(saves)}번</b>이었어요. '
-         f'그때마다 하루 기다렸다 샀다면 <b>{(saves > 0).sum()}번</b>은 더 싸게 샀어요. '
-         f'<span>위의 기준일 메뉴에서 그날로 되돌려 볼 수 있어요.</span></div>')
+    up = len(saves) - int((saves > 0).sum())
+    html(f'<div class="rec"><b>이 종목 성적표</b> 지난 1년 \'하루 대기\' 의견이 나온 날 {len(saves)}번 중 '
+         f'<b>{(saves > 0).sum()}번</b>은 다음 날 괴리율이 줄어 더 싸게 살 수 있었어요'
+         + (f', {up}번은 오히려 더 비싸졌어요' if up else '') + '.'
+         '<span>오늘 의견을 얼마나 믿을지 보는 기록이에요. 위 메뉴에서 그날로 되돌려 볼 수 있어요.</span></div>')
 
 # ---------------------------------------------------------------- 더 알아보기 (접어 둠)
 html('<div class="band"></div>')
