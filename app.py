@@ -10,6 +10,7 @@ from html import escape
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import streamlit as st
 from scipy import stats
 
@@ -27,6 +28,7 @@ ETFS = {  # 분석 대상 3종 + 대조군
 # 국내 시세 관례: 상승 빨강, 하락 파랑. 위험일 표시는 상승 빨강과 구분되게 한 단계 진한 빨강.
 BRAND, BRAND_INK = "#F7C531", "#8A6A00"   # 포착증권 상징색(노랑)과 흰 바탕 위 글씨용 진한 금색
 UP, DOWN, INK, SUB, LINE, RISK, NAVC = "#E5262B", "#1E5FD1", "#1A1A1A", "#7B8087", "#E8E9EB", "#B3121D", "#8E949B"
+NAVG, WARN = "#14936B", "#E08A00"   # NAV 선(초록), 주의일(주황)
 PERIODS = {"1개월": 31, "3개월": 91, "6개월": 182, "1년": 365, "전체": None}
 
 st.markdown(f"""
@@ -118,6 +120,35 @@ table.info td.v {{ text-align: right; color: {INK}; font-weight: 500; }}
 .foot {{ font-size: .75rem; color: {SUB}; background: #F7F8FA; margin: 2rem -3rem 0; padding: 1rem 3rem; line-height: 1.6; }}
 @media (max-width: 640px) {{ .foot {{ margin-left: -1rem; margin-right: -1rem; padding: 1rem; }} }}
 [data-testid="stExpander"] details {{ border-color: {LINE}; }}
+.hero {{ background: #FFF8DC; border-radius: 8px; padding: .85rem .95rem; margin-bottom: .8rem; line-height: 1.45; }}
+.hero span {{ display: block; font-size: .82rem; color: {BRAND_INK}; font-weight: 500; }}
+.hero b {{ font-size: 1.25rem; color: {INK}; }}
+.hero em {{ display: block; font-style: normal; font-size: .82rem; color: {SUB}; margin-top: .1rem; }}
+.lg {{ display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .8rem; font-size: .78rem; color: {INK}; margin: .6rem 0 -.2rem; }}
+.lg i {{ display: inline-block; width: 14px; height: 2px; margin-right: -.45rem; }}
+.lg i.dash {{ height: 0; border-top: 2px dotted; }}
+.lg i.dot {{ width: 8px; height: 8px; border-radius: 50%; }}
+.lg i.ring {{ width: 6px; height: 6px; border-radius: 50%; border: 2px solid; background: #fff; }}
+.lg i.box {{ width: 14px; height: 9px; background: rgba(30,95,209,0.14); }}
+.st-key-stepper [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; gap: .4rem; }}
+.st-key-stepper [data-testid="stColumn"] {{ min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }}
+.st-key-stepper [data-testid="stColumn"]:nth-child(2) {{ flex: .55 1 0 !important; }}
+.st-key-stepper button {{ padding: .35rem .3rem; }}
+.st-key-stepper button p {{ font-size: .85rem; white-space: nowrap; }}
+.stepn small {{ display: block; font-size: .68rem; color: {SUB}; font-weight: 400; }}
+.stepn {{ text-align: center; font-size: .95rem; font-weight: 700; color: {INK}; padding-top: .1rem; line-height: 1.3; }}
+.st-key-dummy {{}}
+.dayc {{ border: 1px solid {LINE}; border-radius: 8px; padding: .85rem .95rem; }}
+.dayc .d1 {{ display: flex; justify-content: space-between; align-items: baseline; font-size: 1rem; }}
+.dayc .d1 b {{ font-size: 1.1rem; }}
+.dayc .d2 {{ font-size: .85rem; color: #3A3F45; margin: .3rem 0 .7rem; line-height: 1.55; }}
+.dayc .d3 {{ font-size: .8rem; color: {SUB}; margin-bottom: .2rem; }}
+.sig {{ display: grid; grid-template-columns: auto auto 1fr; gap: .5rem; align-items: baseline; padding: .45rem 0; border-top: 1px solid #F0F1F3; font-size: .86rem; }}
+.sig b {{ font-weight: 700; color: {INK}; white-space: nowrap; }}
+.sig span:last-child {{ color: #3A3F45; }}
+.stButton button {{ border-color: #E3B9BC; color: {RISK}; }}
+.stButton button p {{ color: {RISK}; font-weight: 500; }}
+[data-testid="stExpander"] summary p {{ font-size: .92rem; font-weight: 500; }}
 </style>
 """, unsafe_allow_html=True)
 
@@ -174,12 +205,39 @@ def color_of(v):
     return UP if v > 0 else DOWN if v < 0 else INK
 
 
-# ---------------------------------------------------------------- 상단 바 · 종목 검색
+# ---------------------------------------------------------------- 상단 바 · 오늘 시장 · 종목 검색
 html('<div class="top"><span class="logo"><i></i>포착증권</span><span class="svc">시장 왜곡 포착기</span></div>')
+last_all = raw["일자"].max()
+U = universe(last_all, core.ENGINE_VERSION)
+n_all = int((U["일자"] == last_all).sum())
+d0 = U[(U["일자"] == last_all) & (U["거래량"] > 0)]
+risky = d0[d0["위험일"] & (d0["괴리율"] >= 0.5) & ~d0["NAV주도"]].sort_values("괴리율", ascending=False)
+cheap = d0[(d0["Z"] < -core.Z_TH) & (d0["괴리율"] <= -0.5)].sort_values("괴리율")
+with st.expander(f"오늘 시장  ·  비싸게 거래된 ETF {len(risky)}개  ·  싸게 {len(cheap)}개"):
+    view = st.segmented_control("순위", ["비싸게 거래된 순", "싸게 거래된 순"], default="비싸게 거래된 순",
+                                key="rank", label_visibility="collapsed") or "비싸게 거래된 순"
+    hot = view.startswith("비싸")
+    lst = risky if hot else cheap
+    html(f'<div class="say2" style="margin-top:.4rem">{last_all:%m.%d} 상장 ETF {n_all:,}개 중 평소보다 크게 '
+         + ('<b>비싸게</b>' if hot else '<b>싸게</b>') + ' 거래된 ETF예요. 누르면 그 종목으로 가요.</div>')
+    if lst.empty:
+        html('<div class="note">오늘은 해당하는 ETF가 없어요.</div>')
+    else:
+        extra = "&offline=1" if offline else ""
+        rows = ""
+        for i, (_, x) in enumerate(lst.head(10).iterrows(), 1):
+            rows += (f'<a href="?code={x["종목코드"]}{extra}" target="_self"><span class="no">{i}</span>'
+                     f'<span class="nm">{escape(x["종목명"])}<small>{x["종목코드"]} · 종가 {x["종가"]:,.0f}원</small></span>'
+                     f'<span class="rt num" style="color:{color_of(x["괴리율"])}">{x["괴리율"]:+.2f}%<small>괴리율</small></span></a>')
+        html(f'<div class="rank">{rows}</div>')
+    html('<div class="note">거래가 없던 ETF와 괴리율이 ±0.5%보다 작은 ETF는 뺐어요. '
+         + ('NAV가 갑자기 떨어져 생긴 괴리(분배금 추정)도 뺐어요.' if hot
+            else '싸게 거래된 날은 분배금 전후처럼 이유가 있을 수 있어요.') + '</div>')
+
 codes = list(ETFS) + [c for c in NAMES.index if c not in ETFS]
 if "code" not in st.session_state:
     st.session_state.code = "412570"
-qp = st.query_params.get("code")          # 순위 목록의 링크로 들어온 종목
+qp = st.query_params.get("code")          # 오늘 시장 목록의 링크로 들어온 종목
 if qp in NAMES.index and st.session_state.get("qp_used") != qp:
     st.session_state.code = qp
     st.session_state.qp_used = qp
@@ -191,6 +249,7 @@ if st.query_params.get("code") != code:
 ETF_NAME = ETFS.get(code) or NAMES.get(code, code)
 window = st.session_state.get("window", core.WINDOW)
 t_all = signals(code, window)
+t_all["주의일"] = (~t_all["위험일"]) & (t_all["괴리율"] > 0) & (t_all["Z"] > 1.5)
 now = t_all.iloc[-1]
 last_day = t_all["일자"].max()
 yr = t_all[t_all["일자"] > last_day - timedelta(days=365)]
@@ -220,51 +279,77 @@ html(f"""
 if err:
     st.caption(err)
 
-TABS = ["종합", "괴리율", "ETF 순위", "통계"]
+TABS = ["종합", "위험일 살펴보기", "더 보기"]
 tab = st.segmented_control("메뉴", TABS, default="종합", key="tab", label_visibility="collapsed") or "종합"
 
 
-def period_pick(key):
-    p = st.segmented_control("기간", list(PERIODS), default="3개월", key=key, label_visibility="collapsed") or "3개월"
-    d = PERIODS[p]
-    return d, (t_all if d is None else t_all[t_all["일자"] > last_day - timedelta(days=d)])
-
-
-def style(fig, days, h=280):
-    fig.update_layout(height=h, margin=dict(l=0, r=0, t=6, b=0), plot_bgcolor="white", paper_bgcolor="white",
+def gap_chart(t, days, focus=None, h=430):
+    """보고서식 2단 차트: 위 = 종가·NAV(위험일 띠·주의일), 아래 = 괴리율과 평소 범위. focus = 강조할 날."""
+    risk, warn = t[t["위험일"]], t[t["주의일"]]
+    span = (t["일자"].max() - t["일자"].min()).days
+    bw = max(0.6, span / 160)
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.58, 0.42], vertical_spacing=0.07,
+                        subplot_titles=("종가와 NAV (원)", "괴리율과 평소 범위 (%)"))
+    for d in risk["일자"]:
+        fig.add_shape(type="rect", xref="x", yref="paper", x0=d - timedelta(days=bw), x1=d + timedelta(days=bw),
+                      y0=0, y1=1, fillcolor=RISK, opacity=0.10, line_width=0, layer="below")
+    if focus is not None:
+        fig.add_shape(type="rect", xref="x", yref="paper", x0=focus - timedelta(days=bw * 1.6),
+                      x1=focus + timedelta(days=bw * 1.6), y0=0, y1=1, fillcolor=RISK, opacity=0.22, line_width=0, layer="below")
+        fig.add_annotation(x=focus, xref="x", yref="paper", y=1.0, text=f"{focus:%m.%d}", showarrow=False, yshift=10,
+                           font=dict(color=RISK, size=11))
+    fig.add_trace(go.Scatter(x=t["일자"], y=t["NAV"], name="NAV", line=dict(color=NAVG, width=1.3, dash="dot"),
+                             hovertemplate="NAV %{y:,.0f}원<extra></extra>"), 1, 1)
+    fig.add_trace(go.Scatter(x=t["일자"], y=t["종가"], name="종가", line=dict(color=DOWN, width=1.8),
+                             hovertemplate="종가 %{y:,.0f}원<extra></extra>"), 1, 1)
+    fig.add_trace(go.Scatter(x=risk["일자"], y=risk["종가"], name="위험일", mode="markers",
+                             marker=dict(color=RISK, size=9, line=dict(color="#fff", width=1.5)), hoverinfo="skip"), 1, 1)
+    fig.add_trace(go.Scatter(x=warn["일자"], y=warn["종가"], name="주의일", mode="markers",
+                             marker=dict(color="#fff", size=8, line=dict(color=WARN, width=2)), hoverinfo="skip"), 1, 1)
+    # 아래: 괴리율
+    fig.add_trace(go.Scatter(x=t["일자"], y=t["상한"], line=dict(width=0), hoverinfo="skip", showlegend=False), 2, 1)
+    fig.add_trace(go.Scatter(x=t["일자"], y=t["하한"], line=dict(width=0), fill="tonexty", fillcolor="rgba(30,95,209,0.10)",
+                             name="평소 범위", customdata=t["상한"],
+                             hovertemplate="평소 범위 %{y:+.2f}% ~ %{customdata:+.2f}%<extra></extra>"), 2, 1)
+    fig.add_trace(go.Scatter(x=t["일자"], y=t["괴리율"], name="괴리율", line=dict(color=INK, width=1.4), showlegend=False,
+                             hovertemplate="괴리율 %{y:+.2f}%<extra></extra>"), 2, 1)
+    fig.add_trace(go.Scatter(x=risk["일자"], y=risk["괴리율"], mode="markers", showlegend=False,
+                             marker=dict(color=RISK, size=8, line=dict(color="#fff", width=1.5)), hoverinfo="skip"), 2, 1)
+    fig.add_trace(go.Scatter(x=warn["일자"], y=warn["괴리율"], mode="markers", showlegend=False,
+                             marker=dict(color="#fff", size=7, line=dict(color=WARN, width=2)), hoverinfo="skip"), 2, 1)
+    fig.add_hline(y=0, line_color="#C4C8CD", line_width=1, row=2, col=1)
+    e = t.iloc[-1]
+    fig.add_annotation(x=e["일자"], y=e["종가"], text=f"종가 {e['종가']:,.0f}", xanchor="left", showarrow=False,
+                       xshift=4, yshift=8, font=dict(color=DOWN, size=11), row=1, col=1)
+    fig.add_annotation(x=e["일자"], y=e["NAV"], text=f"NAV {e['NAV']:,.0f}", xanchor="left", showarrow=False,
+                       xshift=4, yshift=-8, font=dict(color=NAVG, size=11), row=1, col=1)
+    fig.add_annotation(x=e["일자"], y=e["괴리율"], text=f"{e['괴리율']:+.2f}%", xanchor="left", showarrow=False,
+                       xshift=4, font=dict(color=INK, size=11), row=2, col=1)
+    fig.update_layout(height=h, margin=dict(l=0, r=58, t=28, b=0), plot_bgcolor="white", paper_bgcolor="white",
                       hovermode="x unified", font=dict(family="Noto Sans KR, sans-serif", size=11, color=SUB),
-                      legend=dict(orientation="h", y=1.08, x=0, font=dict(color=INK, size=11)))
-    fig.update_xaxes(showgrid=False, linecolor=LINE, tickformat="%m.%d" if days and days <= 182 else "%y.%m")
-    fig.update_yaxes(gridcolor="#F3F4F6", side="right", zeroline=False)
+                      showlegend=False)
+    for a in fig.layout.annotations[:2]:
+        a.update(x=0, xanchor="left", font=dict(size=11, color=SUB))
+    fig.update_xaxes(showgrid=False, linecolor=LINE, tickformat="%m.%d" if days and days <= 182 else "%y.%m",
+                     range=[t["일자"].min() - timedelta(days=bw), t["일자"].max() + timedelta(days=bw)])
+    fig.update_yaxes(gridcolor="#F3F4F6", side="left", zeroline=False)
+    fig.update_yaxes(tickformat=",", row=1, col=1)
+    fig.update_yaxes(ticksuffix="%", row=2, col=1)
+    html(f'<div class="lg"><i style="background:{DOWN}"></i>종가<i class="dash" style="border-color:{NAVG}"></i>NAV'
+         f'<i class="dot" style="background:{RISK}"></i>위험일<i class="ring" style="border-color:{WARN}"></i>주의일'
+         f'<i class="box"></i>평소 범위</div>')
     st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
 
+LEGEND_NOTE = ('<div class="note" style="margin-top:0">빨간 띠·점 = 위험일(평소 범위를 크게 넘어 비싸게 거래된 날), '
+               '주황 동그라미 = 주의일(위험일 직전 수준), 파란 띠 = 이 종목의 평소 괴리율 범위.</div>')
+
 # ================================================================ 종합
 if tab == "종합":
-    days, t = period_pick("p1")
-    risk = t[t["위험일"]]
-    up = t["종가"].iloc[-1] >= t["종가"].iloc[0]
-    lc = UP if up else DOWN
-    fig = go.Figure()
-    fig.add_trace(go.Scatter(x=t["일자"], y=t["종가"], name="종가", line=dict(color=lc, width=2), fill="tozeroy",
-                             fillcolor="rgba(229,38,43,0.06)" if up else "rgba(30,95,209,0.06)",
-                             hovertemplate="종가 %{y:,.0f}원<extra></extra>"))
-    fig.add_trace(go.Scatter(x=t["일자"], y=t["NAV"], name="NAV", line=dict(color=NAVC, width=1.2, dash="dot"),
-                             hovertemplate="NAV %{y:,.0f}원<extra></extra>"))
-    fig.add_trace(go.Scatter(x=risk["일자"], y=risk["종가"], name="위험일", mode="markers",
-                             marker=dict(color=RISK, size=9, line=dict(color="#fff", width=2)),
-                             customdata=risk["괴리율"], hovertemplate="위험일 괴리율 %{customdata:+.2f}%<extra></extra>"))
-    lo_y, hi_y = t[["종가", "NAV"]].min().min(), t[["종가", "NAV"]].max().max()
-    fig.update_yaxes(range=[lo_y - (hi_y - lo_y) * .08, hi_y + (hi_y - lo_y) * .08], tickformat=",")
-    style(fig, days)
-    html(f'<div class="note" style="margin-top:0">빨간 점은 위험일(평소보다 크게 비싸게 거래된 날)이에요. 이 기간에 {len(risk)}일.</div>')
-
-    # 괴리율 진단
-    html(BAND)
     if pd.isna(lo):
         say, tip = "판정에 필요한 과거 데이터가 부족해요.", "아직 판정할 데이터가 부족해요."
     elif is_risk:
-        say = (f"실제 가치(NAV)보다 <b>평소보다 크게 비싸게</b> 거래됐어요. 평소 괴리율은 {lo:+.2f}% ~ {hi:+.2f}%예요.")
+        say = f"실제 가치(NAV)보다 <b>평소보다 크게 비싸게</b> 거래됐어요. 평소 괴리율은 {lo:+.2f}% ~ {hi:+.2f}%예요."
         tip = "급하지 않다면 하루 기다려 보세요. 이런 날은 다음 날 대부분 괴리가 줄었어요."
     elif is_cheap:
         say = f"실제 가치(NAV)보다 <b>평소보다 싸게</b> 거래됐어요. 평소 괴리율은 {lo:+.2f}% ~ {hi:+.2f}%예요."
@@ -280,29 +365,32 @@ if tab == "종합":
                f'<div class="dot" style="left:{pos(gap):.1f}%;background:{RISK if is_risk else INK}"></div></div>'
                f'<div class="range-lab num"><span>평소 하단 {lo:+.2f}%</span><span>오늘 {gap:+.2f}%</span>'
                f'<span>평소 상단 {hi:+.2f}%</span></div>')
-    html(f"""<h3 class="sec">괴리율 진단</h3><div class="diag">
+    html(f"""<div style="height:.9rem"></div><h3 class="sec">오늘의 괴리율 진단</h3><div class="diag">
 <div class="row1"><span class="val num" style="color:{color_of(gap)}">{gap:+.2f}%</span>{state}</div>
 <div class="say">{say}</div>{bar}<div class="tip"><b>조언</b>{tip}</div></div>""")
+    with st.expander("NAV·괴리율이 뭐예요?"):
+        html('<div class="say2"><b>시장가격</b>: 거래소에서 사람들이 이 ETF를 실제로 사고판 가격이에요. 여기서는 그날 종가예요.<br>'
+             '<b>NAV(실제 가치)</b>: ETF가 담고 있는 주식·현금의 가치를 1주 기준으로 나눈 값이에요. '
+             '운용사가 장 마감 후 그날 종가로 계산해 공시해요.<br>'
+             '<b>괴리율</b>: (시장가격 − NAV) ÷ NAV × 100. NAV 10,000원인데 10,200원에 거래되면 +2%, 즉 200원 더 내고 사는 셈이에요.</div>')
 
-    # 투자정보
+    html(BAND)
+    days = PERIODS[st.segmented_control("기간", list(PERIODS), default="6개월", key="p1",
+                                        label_visibility="collapsed") or "6개월"]
+    t = t_all if days is None else t_all[t_all["일자"] > last_day - timedelta(days=days)]
+    gap_chart(t, days)
+    html(LEGEND_NOTE)
+
     html(BAND)
     last_risk = t_all.loc[t_all["위험일"], "일자"].max()
-    prev = now["종가"] - chg if pd.notna(chg) else np.nan
-    w52 = yr["종가"]
     cells = [
-        ("전일", f"{prev:,.0f}"), ("시가", f"{now['시가']:,.0f}"),
-        ("고가", f"{now['고가']:,.0f}"), ("저가", f"{now['저가']:,.0f}"),
-        ("거래량", f"{now['거래량']:,.0f}"), ("거래대금", f"{now['거래대금'] / 1e8:,.0f}억"),
-        ("52주 최고", f"{w52.max():,.0f}"), ("52주 최저", f"{w52.min():,.0f}"),
         ("NAV", f"{now['NAV']:,.2f}"), ("괴리율", signed(gap, "%")),
-        ("평소 범위", "–" if pd.isna(lo) else f"{lo:+.1f}~{hi:+.1f}%"), ("기초지수", signed(now.get("지수등락률", np.nan), "%")),
-        ("1년 위험일", f"{len(yr_risk)}일"), ("최근 위험일", "없음" if pd.isna(last_risk) else f"{last_risk:%y.%m.%d}"),
-        ("순자산", f"{now['순자산총액'] / 1e8:,.0f}억"), ("거래량 배수", "–" if pd.isna(now['거래량배수']) else f"{now['거래량배수']:.1f}배"),
+        ("평소 범위", "–" if pd.isna(lo) else f"{lo:+.1f}~{hi:+.1f}%"), ("1년 위험일", f"{len(yr_risk)}일"),
+        ("거래량", f"{now['거래량']:,.0f}"), ("최근 위험일", "없음" if pd.isna(last_risk) else f"{last_risk:%y.%m.%d}"),
     ]
     html('<h3 class="sec">투자정보</h3><div class="grid num">'
          + "".join(f"<div><span>{k}</span><b>{v}</b></div>" for k, v in cells) + "</div>")
 
-    # 매수 전 계산
     html(BAND + '<h3 class="sec">사기 전에 계산해 보기</h3>')
     ca, cb = st.columns([1, 1.4])
     amt = ca.number_input("살 금액 (만 원)", min_value=1, max_value=100000, value=100, step=10)
@@ -311,128 +399,70 @@ if tab == "종합":
                 f'<b style="color:{color_of(gap)}">약 {abs(won):,.0f}원 {"더 내요" if won > 0 else "덜 내요"}</b>.</div>',
                 unsafe_allow_html=True)
 
-# ================================================================ 괴리율
-elif tab == "괴리율":
-    with st.expander("괴리율·NAV·LP가 뭐예요?"):
-        html('<div class="say2"><b>NAV</b>: ETF가 담고 있는 주식·채권의 실제 가치예요.<br>'
-             '<b>괴리율</b>: 거래소 가격이 NAV보다 몇 % 비싼지(+) 싼지(−)예요. +2%면 2% 비싸게 사는 셈이에요.<br>'
-             '<b>LP(유동성공급자)</b>: 가격이 NAV에서 멀어지지 않게 사고팔 물량을 내놓는 증권사예요.<br>'
-             '<b>위험일</b>: 이 종목의 평소 괴리율 범위를 크게 넘어 비싸게 거래된 날이에요.</div>')
-    days, t = period_pick("p2")
-    risk = t[t["위험일"]]
-    fig = go.Figure()
-    fig.add_trace(go.Scatter(x=t["일자"], y=t["상한"], line=dict(width=0), hoverinfo="skip", showlegend=False))
-    fig.add_trace(go.Scatter(x=t["일자"], y=t["하한"], line=dict(width=0), fill="tonexty",
-                             fillcolor="rgba(30,95,209,0.10)", name="평소 범위", hoverinfo="skip"))
-    fig.add_trace(go.Scatter(x=t["일자"], y=t["괴리율"], name="괴리율", line=dict(color=INK, width=1.5),
-                             hovertemplate="괴리율 %{y:+.2f}%<extra></extra>"))
-    fig.add_trace(go.Scatter(x=risk["일자"], y=risk["괴리율"], name="위험일", mode="markers",
-                             marker=dict(color=RISK, size=9, line=dict(color="#fff", width=2)),
-                             hovertemplate="위험일 %{y:+.2f}%<extra></extra>"))
-    fig.add_hline(y=0, line_color="#C4C8CD", line_width=1)
-    fig.update_yaxes(ticksuffix="%")
-    style(fig, days)
-    html('<div class="note" style="margin-top:0">파란 띠가 이 종목의 평소 괴리율 범위예요. 띠 위로 튀어나온 빨간 점이 위험일이에요.</div>')
-
-    # 위험일 내역
-    html(BAND)
-    saves = -yr_risk["괴리변화1"].dropna()
-    html(f'<h3 class="sec">위험일 내역<small>최근 1년 {len(yr_risk)}일</small></h3>')
-    if yr_risk.empty:
-        html('<div class="note">최근 1년 동안 위험일이 없었어요.</div>')
+# ================================================================ 위험일 살펴보기
+elif tab == "위험일 살펴보기":
+    rl = t_all[t_all["위험일"]].reset_index()
+    html('<div style="height:.9rem"></div>')
+    if rl.empty:
+        html('<div class="note">이 종목은 위험일이 없었어요.</div>')
     else:
-        body = ""
-        for _, r in yr_risk.iloc[::-1].iterrows():
-            save = -r["괴리변화1"]
-            nxt = r["괴리율"] + r["괴리변화1"]
-            body += (f'<tr><td class="num">{r["일자"]:%Y.%m.%d}</td>'
-                     f'<td class="num" style="color:{RISK}">{r["괴리율"]:+.2f}%</td>'
-                     f'<td class="num">{signed(nxt, "%")}</td>'
-                     f'<td class="num">{"–" if pd.isna(save) else f"{save:+.2f}%p"}</td></tr>')
-        lead = (f'위험일에 바로 사지 않고 하루만 기다렸다면 <b>{len(saves)}번 중 {(saves > 0).sum()}번</b> 더 싸게 살 수 있었어요. '
-                f'평균 <b>{saves.mean():.2f}%p</b> 덜 냈어요.') if len(saves) else ""
-        html(f'<div class="say2">{lead}</div>'
-             f'<table class="hist"><tr><th>날짜</th><th>그날 괴리율</th><th>다음 날</th><th>아낀 몫</th></tr>{body}</table>'
-             '<div class="note">아낀 몫 = 그날 괴리율 − 다음 날 괴리율. 그사이 시장이 움직인 효과는 NAV에 반영되므로 빼고 봤어요.</div>')
+        saves = -yr_risk["괴리변화1"].dropna()
+        if len(saves):
+            html(f'<div class="hero"><span>최근 1년 위험일 {len(yr_risk)}번, 하루만 기다렸다면</span>'
+                 f'<b>{len(saves)}번 중 {(saves > 0).sum()}번</b> 더 싸게 살 수 있었어요'
+                 f'<em>평균 {saves.mean():.2f}%p 덜 냄</em></div>')
+        kk = f"ri_{code}_{window}"
+        st.session_state.setdefault(kk, len(rl) - 1)
+        c1, c2, c3 = st.container(key="stepper").columns([1, .55, 1])
+        if c1.button("◀ 이전 위험일", use_container_width=True, disabled=st.session_state[kk] <= 0):
+            st.session_state[kk] -= 1
+        if c3.button("다음 위험일 ▶", use_container_width=True, disabled=st.session_state[kk] >= len(rl) - 1):
+            st.session_state[kk] += 1
+        k = st.session_state[kk]
+        c2.markdown(f'<div class="stepn num">{k + 1} / {len(rl)}<small>전체 위험일</small></div>', unsafe_allow_html=True)
+        r = rl.iloc[k]
+        pos_i = int(r["index"])
+        seg = t_all.iloc[max(0, pos_i - 30): pos_i + 15]
+        gap_chart(seg, 91, focus=r["일자"], h=380)
 
-    # 원인 점검
-    html(BAND + '<h3 class="sec">괴리율 원인 점검</h3>')
-    choices = [t_all.index[-1]] + list(yr_risk.index[::-1])
-    pick = st.selectbox("점검할 날", choices, label_visibility="collapsed",
-                        format_func=lambda i: (f"오늘 ({t_all.at[i, '일자']:%Y.%m.%d})" if i == t_all.index[-1]
-                                               else f"위험일 {t_all.at[i, '일자']:%Y.%m.%d}  괴리율 {t_all.at[i, '괴리율']:+.2f}%"))
-    r = t_all.loc[pick]
-    flags = core.cause_flags(r)
+        nxt = r["괴리율"] + r["괴리변화1"] if pd.notna(r["괴리변화1"]) else np.nan
+        flags = core.cause_flags(t_all.loc[pos_i])
+        rows_c = [
+            ("시장 수급", "매수 쏠림", f"가격이 NAV보다 {r['초과상승']:.1f}%p 더 올랐어요. 사려는 사람이 몰렸어요"
+             if flags["매수 쏠림"] else "가격과 NAV가 비슷하게 움직였어요"),
+            ("거래량", "거래량", f"평소의 {r['거래량배수']:.1f}배로 많이 거래됐어요" if flags["거래량"] else "평소 수준이에요"),
+            ("호가 상황", "가격 변동 폭", f"하루 가격 폭이 평소의 {r['변동폭배수']:.1f}배라 호가가 얇았을 수 있어요"
+             if flags["가격 변동 폭"] else "평소 수준이에요"),
+            ("LP 활동", "LP 설정", "괴리가 큰데 새 주식을 공급하지 않았어요" if flags["LP 설정"] else "특이점 없어요"),
+        ]
+        sig = "".join(f'<div class="sig"><span class="badge {"risk" if flags[key] else "ok"}">{"신호" if flags[key] else "보통"}</span>'
+                      f'<b>{name}</b><span>{msg}</span></div>' for name, key, msg in rows_c)
+        res = ("–" if pd.isna(nxt) else
+               f'다음 날 괴리율 <b>{nxt:+.2f}%</b>, 하루 기다렸다면 <b style="color:{DOWN if r["괴리변화1"] < 0 else UP}">'
+               f'{-r["괴리변화1"]:+.2f}%p</b> {"덜" if r["괴리변화1"] < 0 else "더"} 냈어요.')
+        html(f"""<div class="dayc"><div class="d1"><span class="num">{r['일자']:%Y.%m.%d}</span>
+<b class="num" style="color:{RISK}">괴리율 {r['괴리율']:+.2f}%</b></div>
+<div class="d2 num">평소 범위 {r['하한']:+.2f}% ~ {r['상한']:+.2f}% · {res}</div>
+<div class="d3">이날 함께 나타난 신호</div>{sig}
+<div class="note">KRX 일별 데이터에는 투자자별 매매와 호가창이 없어서 가격·NAV·고가·저가·상장좌수로 대신 쟀어요. 원인이라고 단정할 수는 없어요.</div></div>""")
 
-    def lp_text(r):
-        a, b = r["좌수변화"], r["좌수변화_다음날"]
-        if pd.isna(a):
-            return "–"
-        return f"상장좌수 {a:+.2f}%" + (f", 다음 날 {b:+.2f}%" if pd.notna(b) else "")
+        with st.expander(f"최근 1년 위험일 전체 표 ({len(yr_risk)}일)"):
+            body = ""
+            for _, x in yr_risk.iloc[::-1].iterrows():
+                sv = -x["괴리변화1"]
+                nx = x["괴리율"] + x["괴리변화1"]
+                body += (f'<tr><td class="num">{x["일자"]:%Y.%m.%d}</td><td class="num" style="color:{RISK}">{x["괴리율"]:+.2f}%</td>'
+                         f'<td class="num">{signed(nx, "%")}</td><td class="num">{"–" if pd.isna(sv) else f"{sv:+.2f}%p"}</td></tr>')
+            html(f'<table class="hist"><tr><th>날짜</th><th>그날</th><th>다음 날</th><th>아낀 몫</th></tr>{body}</table>'
+                 '<div class="note">아낀 몫 = 그날 괴리율 − 다음 날 괴리율.</div>')
 
-    rows_c = [
-        ("시장 수급", "매수 쏠림",
-         "–" if pd.isna(r["초과상승"]) else f"가격 {r['가격등락']:+.2f}% / NAV {r['NAV등락']:+.2f}%",
-         (f"가격이 NAV보다 {r['초과상승']:.1f}%p 강했어요. 사려는 쪽이 몰렸다는 뜻이에요" if flags["매수 쏠림"]
-          else "가격과 NAV가 비슷하게 움직였어요")),
-        ("거래량", "거래량", "–" if pd.isna(r["거래량배수"]) else f"평소의 {r['거래량배수']:.1f}배",
-         "평소보다 많이 거래됐어요" if flags["거래량"] else "평소 수준이에요"),
-        ("호가 상황", "가격 변동 폭",
-         "–" if pd.isna(r["변동폭배수"]) else f"하루 폭 {r['변동폭']:.1f}% ({r['변동폭배수']:.1f}배)",
-         "호가가 얇았을 수 있어요" if flags["가격 변동 폭"] else "평소 수준이에요"),
-        ("LP 활동", "LP 설정", lp_text(r),
-         ("괴리가 높은데 새로 만든 주식이 없어요" if flags["LP 설정"]
-          else "새 주식을 만들어 공급했어요" if (r["좌수변화"] > 0 or (pd.notna(r["좌수변화_다음날"]) and r["좌수변화_다음날"] > 0))
-          else "괴리가 낮아 설정이 필요 없었어요")),
-    ]
-    body = ""
-    for name, key, val, msg in rows_c:
-        on = flags[key]
-        pill = f'<span class="badge {"risk" if on else "ok"}">{"신호" if on else "보통"}</span>'
-        body += (f'<tr><td class="k">{name}<div class="sub2">{msg}</div></td>'
-                 f'<td class="v num">{pill}<div class="sub2">{val}</div></td></tr>')
-    n_on = sum(flags.values())
-    lead = (f"이날 괴리율은 {r['괴리율']:+.2f}%로 " + ("위험일이었어요. " if r["위험일"] else "평소 범위 안이었어요. ")
-            + (f"네 가지 중 {n_on}가지 신호가 함께 나타났어요." if n_on else "함께 나타난 신호는 없어요."))
-    html(f'<div class="say2" style="margin-top:.5rem">{lead}</div><table class="info">{body}</table>'
-         '<div class="note">KRX 일별 데이터에는 투자자별 매매와 호가창이 없어서 가격·NAV·고가·저가·상장좌수로 대신 쟀어요. '
-         '신호가 함께 나타났다는 뜻이지 원인이라고 단정할 수는 없어요.</div>')
-
-# ================================================================ ETF 순위
-elif tab == "ETF 순위":
-    U = universe(last_day, core.ENGINE_VERSION)
-    n_all = int((U["일자"] == last_day).sum())
-    d0 = U[(U["일자"] == last_day) & (U["거래량"] > 0)]
-    risky = d0[d0["위험일"] & (d0["괴리율"] >= 0.5) & ~d0["NAV주도"]].sort_values("괴리율", ascending=False)
-    cheap = d0[(d0["Z"] < -core.Z_TH) & (d0["괴리율"] <= -0.5)].sort_values("괴리율")
-    view = st.segmented_control("순위", ["비싸게 거래된 순", "싸게 거래된 순"], default="비싸게 거래된 순",
-                                key="rank", label_visibility="collapsed") or "비싸게 거래된 순"
-    hot = view.startswith("비싸")
-    lst = risky if hot else cheap
-    html(f'<div class="say2" style="margin-top:.4rem">{last_day:%m.%d} 상장 ETF {n_all:,}개 중 '
-         + (f'평소보다 크게 <b>비싸게</b> 거래된 위험일 ETF {len(lst)}개예요.' if hot
-            else f'평소보다 크게 <b>싸게</b> 거래된 ETF {len(lst)}개예요.') + ' 누르면 그 종목으로 가요.</div>')
-    if lst.empty:
-        html('<div class="note">오늘은 해당하는 ETF가 없어요.</div>')
-    else:
-        extra = "&offline=1" if offline else ""
-        rows = ""
-        for i, (_, x) in enumerate(lst.head(10).iterrows(), 1):
-            rows += (f'<a href="?code={x["종목코드"]}{extra}" target="_self"><span class="no">{i}</span>'
-                     f'<span class="nm">{escape(x["종목명"])}<small>{x["종목코드"]} · 종가 {x["종가"]:,.0f}원</small></span>'
-                     f'<span class="rt num" style="color:{color_of(x["괴리율"])}">{x["괴리율"]:+.2f}%<small>괴리율</small></span></a>')
-        html(f'<div class="rank">{rows}</div>')
-    html('<div class="note">거래가 없던 ETF와 괴리율이 ±0.5%보다 작은 ETF는 뺐어요. '
-         + ('NAV가 갑자기 떨어져 생긴 괴리(분배금 추정)도 뺐어요.' if hot
-            else '싸게 거래된 날은 분배금 전후처럼 이유가 있을 수 있어요.') + '</div>')
-
-# ================================================================ 통계
+# ================================================================ 더 보기
 else:
-    U = universe(last_day, core.ENGINE_VERSION)
     keys = ["매수 쏠림", "거래량", "가격 변동 폭", "LP 설정"]
     lab = {"매수 쏠림": "시장 수급", "거래량": "거래량", "가격 변동 폭": "호가 상황", "LP 설정": "LP 공급 부족"}
     normal = yr[~yr["위험일"] & yr["Z"].notna()]
-    html(f'<h3 class="sec" style="margin-top:.8rem">위험일엔 어떤 신호가 많았나<small>{escape(ETF_NAME)} · 최근 1년</small></h3>')
+    html(f'<h3 class="sec" style="margin-top:.9rem">위험일에 자주 나타난 신호<small>최근 1년 통계</small></h3>'
+         '<div class="say2">\'위험일 살펴보기\'가 하루씩 본다면, 여기는 1년 치 위험일을 모아 평소와 비교해요.</div>')
     if len(yr_risk) < 2:
         html('<div class="note">위험일이 2일 이상 있어야 비교할 수 있어요.</div>')
     else:
@@ -446,8 +476,8 @@ else:
             body += (f'<tr><td>{lab[k]}</td><td class="num">{fl_r[k].mean() * 100:.0f}%</td>'
                      f'<td class="num">{fl_n[k].mean() * 100:.0f}%</td><td>{"있음" if p < 0.05 else "없음"}</td></tr>')
         html(f'<table class="hist"><tr><th>신호</th><th>위험일</th><th>평소</th><th>뚜렷한 차이</th></tr>{body}</table>'
-             f'<div class="note">위험일 {len(yr_risk)}일과 평소 {len(normal)}일 중 신호가 뜬 날의 비율이에요. '
-             '뚜렷한 차이는 Fisher 정확검정 p &lt; 0.05일 때 "있음"이에요.</div>')
+             f'<div class="note">위험일 {len(yr_risk)}일과 평소 {len(normal)}일 중 신호가 뜬 날의 비율. '
+             '뚜렷한 차이는 Fisher 정확검정 p &lt; 0.05일 때 "있음".</div>')
 
     html(BAND)
     stat = {}
@@ -463,8 +493,7 @@ else:
          f'<th>일반 {stat[False][0]:,}개</th></tr>{body}'
          f'<tr><td>위험일 평균 괴리율</td><td class="num">{stat[True][2]:+.2f}%</td>'
          f'<td class="num">{stat[False][2]:+.2f}%</td></tr></table>'
-         f'<div class="note">레버리지 ETF 위험일 {stat[True][1]:,}일, 일반 ETF 위험일 {stat[False][1]:,}일. '
-         '이름에 "레버리지"나 "2X"가 들어간 ETF를 레버리지로 묶었어요.</div>')
+         f'<div class="note">레버리지 ETF 위험일 {stat[True][1]:,}일, 일반 ETF 위험일 {stat[False][1]:,}일.</div>')
 
     html(BAND + '<h3 class="sec">판정 기준</h3>')
     st.slider("평소 범위를 정하는 기간 (거래일)", 10, 60, window, step=5, key="window_w",
@@ -472,7 +501,7 @@ else:
               help="짧으면 작은 변화에도 위험일이 많이 잡히고, 길면 서서히 커지는 괴리를 늦게 잡아요. 기본값은 20일이에요.")
     html('<div class="note">괴리율 = (종가 − NAV) ÷ NAV × 100<br>'
          '평소 범위 = 그날을 뺀 직전 기간 괴리율의 평균 ± 표준편차 2배<br>'
-         '위험일 = 괴리율이 양수이면서 평소 범위 위쪽을 넘은 날 (Z &gt; 2)<br>'
+         '위험일 = 괴리율이 양수이면서 평소 범위 위쪽을 넘은 날 (Z &gt; 2), 주의일 = 괴리율 양수이면서 1.5 &lt; Z ≤ 2<br>'
          '원인 신호: 매수 쏠림 = 가격 등락률 − NAV 등락률 ≥ 1%p, 거래량 = 직전 평균의 1.5배 이상, '
          '호가 상황 = 하루 (고가 − 저가) ÷ 종가가 직전 평균의 1.5배 이상, '
          'LP 공급 부족 = 괴리율이 양수인데 그날과 다음 날 모두 상장좌수가 늘지 않음<br>'
