@@ -124,7 +124,7 @@ table.info td.v {{ text-align: right; color: {INK}; font-weight: 500; }}
 .hero span {{ display: block; font-size: .82rem; color: {BRAND_INK}; font-weight: 500; }}
 .hero b {{ font-size: 1.25rem; color: {INK}; }}
 .hero em {{ display: block; font-style: normal; font-size: .82rem; color: {SUB}; margin-top: .1rem; }}
-.lg {{ display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .8rem; font-size: .78rem; color: {INK}; margin: .6rem 0 -.2rem; }}
+.lg {{ display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .8rem; font-size: .78rem; color: {INK}; margin: .2rem 0 1rem; }}
 .lg i {{ display: inline-block; width: 14px; height: 2px; margin-right: -.45rem; }}
 .lg i.dash {{ height: 0; border-top: 2px dotted; }}
 .lg i.dot {{ width: 8px; height: 8px; border-radius: 50%; }}
@@ -154,7 +154,6 @@ table.info td.v {{ text-align: right; color: {INK}; font-weight: 500; }}
 .nc-top span:first-child {{ font-weight: 700; color: {BRAND_INK}; }}
 .nc-name {{ font-size: 1.2rem; font-weight: 700; color: {INK}; margin-top: .7rem; letter-spacing: -.02em; line-height: 1.3; }}
 .nc-code {{ font-size: .78rem; color: {SUB}; }}
-.nc-op {{ display: flex; align-items: center; justify-content: space-between; margin: .9rem 0 .5rem; }}
 .nc-lab {{ font-size: .95rem; font-weight: 700; color: {INK}; }}
 .nc-lab small {{ display: block; font-size: .72rem; color: {SUB}; font-weight: 400; }}
 .stamp {{ font-size: 1.45rem; font-weight: 700; border: 2.5px solid; border-radius: 6px; padding: .15rem .8rem; letter-spacing: -.01em; transform: rotate(-3deg); }}
@@ -163,7 +162,7 @@ table.info td.v {{ text-align: right; color: {INK}; font-weight: 500; }}
 .nc-nums div {{ padding: .6rem 0; text-align: center; }}
 .nc-nums div + div {{ border-left: 1px solid #F0F1F3; }}
 .nc-nums span {{ display: block; font-size: .75rem; color: {SUB}; }}
-.nc-nums b {{ display: block; font-size: 1.05rem; color: {INK}; margin: .1rem 0; }}
+.nc-nums b {{ display: block; font-size: 1.1rem; color: {INK}; margin: .1rem 0; }}
 .nc-nums small {{ display: block; font-size: .68rem; color: {SUB}; }}
 .nc-won {{ font-size: .88rem; color: #3A3F45; margin-top: .6rem; }}
 .after {{ border-radius: 4px; padding: .8rem 1rem; margin-top: .6rem; }}
@@ -174,6 +173,16 @@ table.info td.v {{ text-align: right; color: {INK}; font-weight: 500; }}
 .af-s {{ font-size: .9rem; color: #3A3F45; }}
 .rec {{ font-size: .9rem; color: #3A3F45; line-height: 1.6; margin-top: .9rem; padding: .7rem .9rem; background: #F7F8FA; border-radius: 4px; }}
 .rec span {{ display: block; font-size: .78rem; color: {SUB}; margin-top: .2rem; }}
+.nc-head {{ display: flex; justify-content: space-between; align-items: center; gap: .8rem; margin-top: .75rem; }}
+.nc-op {{ text-align: center; flex: none; }}
+.nc-op small {{ display: block; font-size: .72rem; color: {SUB}; margin-top: .45rem; }}
+.nc-sig {{ display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .8rem; }}
+.nc-sl {{ font-size: .75rem; color: {SUB}; margin-right: .2rem; }}
+.cz {{ font-size: .75rem; color: #A3A9B1; border: 1px solid #E3E5E8; border-radius: 3px; padding: .1rem .4rem; }}
+.cz.on {{ color: #fff; background: #13213B; border-color: #13213B; }}
+.sec-row {{ display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .3rem; }}
+.kpi {{ font-size: .8rem; color: {SUB}; }}
+.kpi b {{ color: {INK}; }}
 </style>
 """, unsafe_allow_html=True)
 
@@ -291,43 +300,36 @@ def gap_chart(t, days, focus=None, h=430):
 
 
 
-def gap_bars(t, focus=None, h=300):
-    """괴리율 막대: 평소 상단(점선)을 넘은 날 = 빨강(하루 대기), 평소 하단 아래 = 파랑(싸게 살 기회), 나머지 = 회색."""
+SP, SN, SR, SI = "#9AA6BA", "#C9D1DD", "#D1495B", "#13213B"   # 보고서 막대 색: 할증·할인·위험일·강조
+
+
+def gap_strip(t, h=210):
+    """보고서 첫 장의 1년 괴리율 막대: 축 숫자 없이 0선, 위험일만 빨강, 마지막 날 강조."""
     t = t.copy()
     t["x"] = t["일자"].dt.strftime("%y.%m.%d")
-    col = np.where(t["위험일"], RISK, np.where(t["괴리율"] < t["하한"], DOWN, "#C9CDD2"))
-    fig = go.Figure()
-    fig.add_trace(go.Bar(x=t["x"], y=t["괴리율"], marker=dict(color=col, line_width=0),
-                         customdata=t["상한"], hovertemplate="%{x}  괴리율 %{y:+.2f}%<br>평소 상단 %{customdata:+.2f}%<extra></extra>"))
-    fig.add_trace(go.Scatter(x=t["x"], y=t["상한"], mode="lines", line=dict(color=INK, width=1.2, dash="dot", shape="hv"),
-                             hoverinfo="skip"))
-    fig.add_hline(y=0, line_color="#8E949B", line_width=1)
+    col = np.where(t["위험일"], SR, np.where(t["괴리율"] >= 0, SP, SN)).astype(object)
+    col[-1] = SI
+    fig = go.Figure(go.Bar(x=t["x"], y=t["괴리율"], marker=dict(color=col, line_width=0),
+                           hovertemplate="%{x}<br>괴리율 %{y:+.2f}%<extra></extra>"))
+    fig.add_hline(y=0, line_color=SI, line_width=1)
     e = t.iloc[-1]
-    fig.add_annotation(x=e["x"], y=e["상한"], text="평소 상단", xanchor="left", showarrow=False, xshift=6,
-                       font=dict(color=INK, size=11))
-    if focus is not None:
-        f = t[t["일자"] == focus].iloc[0]
-        fig.add_annotation(x=f["x"], y=f["괴리율"], text=f"{focus:%m.%d}  {f['괴리율']:+.2f}%", showarrow=True, arrowhead=0,
-                           ax=0, ay=-26, font=dict(color=RISK, size=12), arrowcolor=RISK)
-        nx = t[t["일자"] > focus].head(1)
-        if len(nx):
-            n = nx.iloc[0]
-            fig.add_annotation(x=n["x"], y=n["괴리율"], text=f"다음 날 {n['괴리율']:+.2f}%", showarrow=True, arrowhead=0,
-                               ax=34, ay=26 if n["괴리율"] >= 0 else 22, font=dict(color=INK, size=11), arrowcolor="#8E949B")
-    fig.update_layout(height=h, margin=dict(l=0, r=62, t=30, b=0), plot_bgcolor="white", paper_bgcolor="white",
+    fig.add_annotation(x=e["x"], y=e["괴리율"], text=f"오늘 {e['괴리율']:+.2f}%", showarrow=False, xanchor="right",
+                       yshift=12 if e["괴리율"] >= 0 else -12, font=dict(color=SI, size=11))
+    months = t.groupby(t["일자"].dt.to_period("M"))["x"].first().iloc[1:]
+    months = months.iloc[::2] if len(months) > 7 else months
+    fig.update_layout(height=h, margin=dict(l=0, r=0, t=14, b=0), plot_bgcolor="white", paper_bgcolor="white",
                       showlegend=False, bargap=0.25, hovermode="closest",
-                      font=dict(family="Noto Sans KR, sans-serif", size=11, color=SUB))
-    step = max(1, len(t) // 4)
-    tv = list(t["x"].iloc[::step])
-    fig.update_xaxes(type="category", showgrid=False, linecolor=LINE, ticks="", tickvals=tv, ticktext=[v[3:] for v in tv])
-    fig.update_yaxes(gridcolor="#F1F2F4", ticksuffix="%", zeroline=False, side="left", nticks=5)
-    html(f'<div class="lg"><i class="box" style="background:{RISK}"></i>하루 대기<i class="box" style="background:{DOWN}"></i>싸게 살 기회'
-         f'<i class="box" style="background:#C9CDD2"></i>평소 수준<i class="dash" style="border-color:{INK}"></i>평소 상단</div>')
+                      font=dict(family="Noto Sans KR, sans-serif", size=11, color="#566177"))
+    fig.update_xaxes(type="category", showgrid=False, showline=False, ticks="", tickvals=list(months.values),
+                     ticktext=[f"{int(v[3:5])}월" for v in months.values])
+    fig.update_yaxes(visible=False)
     st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+    html(f'<div class="lg"><i class="box" style="background:{SR}"></i>고평가 신호일'
+         f'<i class="box" style="background:{SP}"></i>할증 (가격 &gt; NAV)<i class="box" style="background:{SN}"></i>할인 (가격 &lt; NAV)</div>')
 
 
 # ---------------------------------------------------------------- 상단 바 · 종목 검색
-html('<div class="top"><span class="logo"><i></i>포착증권</span><span class="svc">ETF 괴리율 노트</span></div>')
+html('<div class="top"><span class="logo"><i></i>포착증권</span><span class="svc">시장 왜곡 포착기</span></div>')
 codes = list(ETFS) + [c for c in NAMES.index if c not in ETFS]
 if "code" not in st.session_state:
     st.session_state.code = "412570"
@@ -349,111 +351,57 @@ last_day = t_all["일자"].max()
 yr = t_all[t_all["일자"] > last_day - timedelta(days=365)]
 yr_risk = yr[yr["위험일"]]
 
-# ---------------------------------------------------------------- 기준일 (오늘 또는 과거 위험일로 되돌려 보기)
-day_opts = [last_i] + list(yr_risk.index[::-1])
-pick = st.selectbox("기준일", day_opts, key=f"day_{code}_{window}", label_visibility="collapsed",
-                    format_func=lambda i: (f"기준일  {t_all.at[i, '일자']:%Y.%m.%d}  (최근 장마감)" if i == last_i
-                                           else f"과거 위험일로 되돌려 보기  {t_all.at[i, '일자']:%Y.%m.%d}"))
-r = t_all.loc[pick]
-past = pick != last_i
-gap, lo, hi = r["괴리율"], r["하한"], r["상한"]
-nav, px = r["NAV"], r["종가"]
+ETF_NAME = ETFS.get(code) or NAMES.get(code, code)
+window = st.session_state.get("window", core.WINDOW)
+t_all = signals(code, window)
+r = t_all.iloc[-1]
+last_day = r["일자"]
+yr = t_all[t_all["일자"] > last_day - timedelta(days=365)]
+yr_risk = yr[yr["위험일"]]
+gap, lo, hi, nav, px = r["괴리율"], r["하한"], r["상한"], r["NAV"], r["종가"]
 
+# ---------------------------------------------------------------- 의견 (증권 리포트식: 고평가·적정·저평가)
 if pd.isna(lo):
-    op, oc, why = "판단 보류", SUB, "판정에 필요한 과거 데이터가 부족해요."
+    op, oc, act, why = "보류", SUB, "의견 없음", "판단에 필요한 데이터가 부족해요."
 elif r["위험일"]:
-    op, oc = "하루 대기", RISK
-    why = f"실제 가치보다 {gap:.2f}% 비싸게 거래됐어요. 이 종목은 평소 {hi:+.2f}%까지만 비싸요."
+    op, oc, act = "고평가", RISK, "단기 관망"
+    why = f"실제 가치보다 {gap:.2f}% 비싸요. 평소 상단 {hi:+.2f}%를 넘었어요."
 elif gap < lo:
-    op, oc = "싸게 살 기회", DOWN
-    why = f"실제 가치보다 {abs(gap):.2f}% 싸게 거래됐어요. 평소보다 크게 싼 날이에요."
+    op, oc, act = "저평가", DOWN, "분할 매수 검토"
+    why = f"실제 가치보다 {abs(gap):.2f}% 싸요. 평소 하단 {lo:+.2f}% 아래예요."
 else:
-    op, oc = "매수 가능", "#2E7D4F"
-    why = f"가격이 실제 가치와 평소만큼만 달라요 ({gap:+.2f}%). 괴리율 때문에 미룰 이유는 없어요."
-extra_won = 1_000_000 * gap / (100 + gap)
-lev = " · 레버리지" if ("레버리지" in ETF_NAME or "2X" in ETF_NAME) else ""
-src = "저장된 데이터" if offline or err else "KRX 공식 데이터"
+    op, oc, act = "적정", "#2E7D4F", "괴리 부담 없음"
+    why = f"괴리율 {gap:+.2f}%, 평소 범위({lo:+.1f} ~ {hi:+.1f}%) 안이에요."
+flags = core.cause_flags(r)
+sig_def = [("매수 쏠림", "매수 쏠림"), ("거래량 급증", "거래량"), ("가격 출렁임", "가격 변동 폭"), ("LP 공급 부족", "LP 설정")]
+chips = "".join(f'<span class="cz{" on" if flags[k] else ""}">{nm}</span>' for nm, k in sig_def)
+src = "저장된 데이터" if offline or err else "KRX"
 html(f"""
 <div class="note-card">
-  <div class="nc-top"><span>포착증권 ETF 노트</span><span class="num">{r['일자']:%Y.%m.%d} 장마감</span></div>
-  <div class="nc-name">{escape(ETF_NAME)}</div>
-  <div class="nc-code">{code} · ETF{lev}</div>
-  <div class="nc-op"><span class="nc-lab">투자의견<small>괴리율 기준</small></span>
-    <span class="stamp" style="color:{oc};border-color:{oc}">{op}</span></div>
+  <div class="nc-top"><span>포착증권 ETF 노트</span><span class="num">{last_day:%Y.%m.%d} 장마감 · {src}</span></div>
+  <div class="nc-head"><div><div class="nc-name">{escape(ETF_NAME)}</div><div class="nc-code">{code}</div></div>
+    <div class="nc-op"><span class="stamp" style="color:{oc};border-color:{oc}">{op}</span><small>{act}</small></div></div>
   <div class="nc-why">{why}</div>
   <div class="nc-nums num">
-    <div><span>시장가격</span><b>{px:,.0f}원</b><small>거래소에서 산 값</small></div>
-    <div><span>실제 가치</span><b>{nav:,.0f}원</b><small>담긴 주식의 값(NAV)</small></div>
-    <div><span>괴리율</span><b style="color:{color_of(gap)}">{gap:+.2f}%</b><small>평소 {lo:+.1f} ~ {hi:+.1f}%</small></div>
+    <div><span>시장가격</span><b>{px:,.0f}</b></div>
+    <div><span>NAV</span><b>{nav:,.0f}</b></div>
+    <div><span>괴리율</span><b style="color:{color_of(gap)}">{gap:+.2f}%</b></div>
   </div>
-  <div class="nc-won">100만 원어치를 사면 실제 가치보다 <b style="color:{color_of(gap)}">{abs(extra_won):,.0f}원 {"더" if extra_won > 0 else "덜"}</b> 내는 셈이에요.</div>
-</div>""".replace("평소 nan ~ nan%", "평소 범위 계산 전"))
+  <div class="nc-sig"><span class="nc-sl">괴리 신호</span>{chips}</div>
+</div>""")
 
-# 과거로 되돌려 봤다면: 다음 날 결과
-if past:
-    pos = t_all.index.get_loc(pick)
-    if pos + 1 < len(t_all):
-        n = t_all.iloc[pos + 1]
-        won_next = 1_000_000 * n["괴리율"] / (100 + n["괴리율"])
-        saved = extra_won - won_next
-        good = saved > 0
-        html(f"""<div class="after {'ok' if good else 'bad'}">
-<div class="af-t">다음 날 ({n['일자']:%m.%d}) 실제로는</div>
-<div class="af-b">괴리율 {gap:+.2f}% → <b>{n['괴리율']:+.2f}%</b></div>
-<div class="af-s">그날 사지 않고 다음 날 샀다면 100만 원당 <b>{abs(saved):,.0f}원 {"아꼈어요" if good else "더 냈어요"}</b>.</div></div>""")
-
-# ---------------------------------------------------------------- 그래프
-html('<div class="band"></div><h3 class="sec">매일의 괴리율</h3>'
-     '<div class="say2">막대 하나가 하루예요. 점선(평소 상단)을 넘어 빨간 날이 \'하루 대기\' 의견이 나온 날이에요.</div>')
-if past:
-    pos = t_all.index.get_loc(pick)
-    gap_bars(t_all.iloc[max(0, pos - 30): pos + 12], focus=r["일자"])
-else:
-    days = PERIODS[st.segmented_control("기간", ["1개월", "3개월", "6개월", "1년"], default="3개월", key="p1",
-                                        label_visibility="collapsed") or "3개월"]
-    gap_bars(t_all[t_all["일자"] > last_day - timedelta(days=days)])
-
-# 이 종목 기록 한 줄
+# ---------------------------------------------------------------- 1년 괴리율 막대
 saves = -yr_risk["괴리변화1"].dropna()
-if len(saves):
-    up = len(saves) - int((saves > 0).sum())
-    html(f'<div class="rec"><b>이 종목 성적표</b> 지난 1년 \'하루 대기\' 의견이 나온 날 {len(saves)}번 중 '
-         f'<b>{(saves > 0).sum()}번</b>은 다음 날 괴리율이 줄어 더 싸게 살 수 있었어요'
-         + (f', {up}번은 오히려 더 비싸졌어요' if up else '') + '.'
-         '<span>오늘 의견을 얼마나 믿을지 보는 기록이에요. 위 메뉴에서 그날로 되돌려 볼 수 있어요.</span></div>')
+hit = f'{(saves > 0).mean() * 100:.0f}%' if len(saves) else "–"
+html(f'<div class="band"></div><div class="sec-row"><h3 class="sec">1년 괴리율</h3>'
+     f'<span class="kpi">고평가 신호 {len(yr_risk)}회 · 다음 날 괴리 축소 <b>{hit}</b></span></div>')
+gap_strip(yr)
 
-# ---------------------------------------------------------------- 더 알아보기 (접어 둠)
-html('<div class="band"></div>')
-flags = core.cause_flags(r)
-rows_c = [
-    ("사려는 사람 쏠림", "매수 쏠림", f"가격이 실제 가치보다 {r['초과상승']:.1f}%p 더 올랐어요" if flags["매수 쏠림"] else "가격과 실제 가치가 비슷하게 움직였어요"),
-    ("거래량", "거래량", f"평소의 {r['거래량배수']:.1f}배 거래됐어요" if flags["거래량"] else "평소 수준이에요"),
-    ("가격 출렁임", "가격 변동 폭", f"하루 가격 폭이 평소의 {r['변동폭배수']:.1f}배였어요" if flags["가격 변동 폭"] else "평소 수준이에요"),
-    ("LP 공급", "LP 설정", "괴리가 큰데 새 물량이 나오지 않았어요" if flags["LP 설정"] else "특이점 없어요"),
-]
-with st.expander(f"왜 이런 괴리가 생겼을까  ({sum(flags.values())}개 신호)"):
-    html("".join(f'<div class="sig"><span class="badge {"risk" if flags[k] else "ok"}">{"신호" if flags[k] else "보통"}</span>'
-                 f'<b>{nm}</b><span>{msg}</span></div>' for nm, k, msg in rows_c)
-         + '<div class="note">KRX 일별 데이터로 잰 대리 지표예요. 함께 나타났다는 뜻이지 원인이라고 단정할 수는 없어요.</div>')
-
+# ---------------------------------------------------------------- 분석 근거 (접어 둠)
 U = universe(raw["일자"].max(), core.ENGINE_VERSION)
-d0 = U[(U["일자"] == U["일자"].max()) & (U["거래량"] > 0)]
-risky = d0[d0["위험일"] & (d0["괴리율"] >= 0.5) & ~d0["NAV주도"]].sort_values("괴리율", ascending=False)
-with st.expander(f"오늘 '하루 대기' 의견이 나온 다른 ETF  ({len(risky)}개)"):
-    if risky.empty:
-        html('<div class="note">오늘은 없어요.</div>')
-    else:
-        extra = "&offline=1" if offline else ""
-        html('<div class="rank">' + "".join(
-            f'<a href="?code={x["종목코드"]}{extra}" target="_self"><span class="no">{i}</span>'
-            f'<span class="nm">{escape(x["종목명"])}<small>{x["종목코드"]}</small></span>'
-            f'<span class="rt num" style="color:{RISK}">{x["괴리율"]:+.2f}%<small>괴리율</small></span></a>'
-            for i, (_, x) in enumerate(risky.head(10).iterrows(), 1)) + '</div>'
-             f'<div class="note">상장 ETF {int((U["일자"] == U["일자"].max()).sum()):,}개를 같은 기준으로 훑었어요. 누르면 그 종목 노트로 가요.</div>')
-
 with st.expander("분석 근거와 판정 기준"):
     keys = ["매수 쏠림", "거래량", "가격 변동 폭", "LP 설정"]
-    lab = {"매수 쏠림": "사려는 사람 쏠림", "거래량": "거래량", "가격 변동 폭": "가격 출렁임", "LP 설정": "LP 공급 부족"}
+    lab = {"매수 쏠림": "매수 쏠림", "거래량": "거래량 급증", "가격 변동 폭": "가격 출렁임", "LP 설정": "LP 공급 부족"}
     normal = yr[~yr["위험일"] & yr["Z"].notna()]
     if len(yr_risk) >= 2:
         fl_r = pd.DataFrame([core.cause_flags(x) for _, x in yr_risk.iterrows()])
@@ -465,23 +413,23 @@ with st.expander("분석 근거와 판정 기준"):
             p = stats.fisher_exact([[a1, b1], [a2, b2]], alternative="greater").pvalue
             body += (f'<tr><td>{lab[k]}</td><td class="num">{fl_r[k].mean() * 100:.0f}%</td>'
                      f'<td class="num">{fl_n[k].mean() * 100:.0f}%</td><td>{"있음" if p < 0.05 else "없음"}</td></tr>')
-        html(f'<div class="say2"><b>이 종목 1년: 신호가 뜬 날의 비율</b></div>'
-             f'<table class="hist"><tr><th>신호</th><th>위험일</th><th>평소</th><th>차이</th></tr>{body}</table>'
-             '<div class="note">차이 = Fisher 정확검정 p &lt; 0.05.</div>')
+        html(f'<table class="hist"><tr><th>신호가 뜬 비율</th><th>고평가일</th><th>평소</th><th>차이</th></tr>{body}</table>')
     stat = {}
     for levv in (True, False):
         g = U[U["레버리지"] == levv]
-        stat[levv] = (g["종목코드"].nunique(), int(g["위험일"].sum()), g.loc[g["위험일"], "괴리율"].mean())
-    html(f'<div class="say2" style="margin-top:1rem"><b>전체 ETF 1년: 레버리지 vs 일반</b></div>'
-         f'<table class="hist"><tr><th></th><th>레버리지 {stat[True][0]}개</th><th>일반 {stat[False][0]:,}개</th></tr>'
-         f'<tr><td>위험일 평균 괴리율</td><td class="num">{stat[True][2]:+.2f}%</td><td class="num">{stat[False][2]:+.2f}%</td></tr></table>')
+        stat[levv] = (g["종목코드"].nunique(), g.loc[g["위험일"], "괴리율"].mean())
+    html(f'<table class="hist" style="margin-top:.8rem"><tr><th>전체 ETF 1년</th><th>레버리지 {stat[True][0]}개</th>'
+         f'<th>일반 {stat[False][0]:,}개</th></tr><tr><td>고평가일 평균 괴리율</td><td class="num">{stat[True][1]:+.2f}%</td>'
+         f'<td class="num">{stat[False][1]:+.2f}%</td></tr></table>')
     st.slider("평소 범위를 정하는 기간 (거래일)", 10, 60, window, step=5, key="window_w",
               on_change=lambda: st.session_state.update(window=st.session_state.window_w))
-    html('<div class="note">괴리율 = (시장가격 − NAV) ÷ NAV × 100. 평소 범위 = 직전 기간 괴리율 평균 ± 표준편차 2배. '
-         '하루 대기 = 괴리율이 양수이면서 평소 범위 위쪽을 넘은 날(Z &gt; 2). '
-         f'데이터: KRX 공식 Open API ETF 일별매매정보, {src}. 실시간 시세가 아닙니다.</div>')
+    html('<div class="note">괴리율 = (시장가격 − NAV) ÷ NAV × 100<br>'
+         '고평가 = 괴리율이 양수이면서 직전 기간 평균 + 표준편차 2배를 넘은 날 (Z &gt; 2)<br>'
+         '매수 쏠림 = 가격 등락률 − NAV 등락률 ≥ 1%p · 거래량 급증 = 직전 평균의 1.5배 이상 · '
+         '가격 출렁임 = 하루 고저폭이 직전 평균의 1.5배 이상 · LP 공급 부족 = 괴리 양수인데 상장좌수 증가 없음<br>'
+         '데이터: KRX 공식 Open API ETF 일별매매정보 (장 마감 값, 실시간 아님)</div>')
 if err:
     st.caption(err)
 
 html('<div class="foot">포착증권은 ENG3510 인공지능을 위한 데이터 분석 수업 프로젝트를 위해 만든 가상 서비스이며, '
-     '실제 증권사가 아닙니다. 투자의견은 괴리율만 본 참고 정보이며 투자 권유가 아닙니다.</div>')
+     '실제 증권사가 아닙니다. 의견은 괴리율만 본 참고 정보이며 투자 권유가 아닙니다.</div>')
