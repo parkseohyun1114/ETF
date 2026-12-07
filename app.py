@@ -208,16 +208,13 @@ def html(s):
 
 # ---------------------------------------------------------------- 데이터
 @st.cache_data(ttl=3600, show_spinner="최신 시세를 불러오는 중…")
-def load(offline: bool, engine_version: int):
+def load(engine_version: int):
     df = core.load_cache()
-    if offline:
-        return df, None
     df, _, err = core.update_cache(df, get_key())
     return df, err
 
 
-offline = st.query_params.get("offline") == "1"
-raw, err = load(offline, core.ENGINE_VERSION)
+raw, err = load(core.ENGINE_VERSION)
 NAMES = raw.sort_values("일자").groupby("종목코드")["종목명"].last()
 
 
@@ -333,7 +330,7 @@ else:
 flags = core.cause_flags(r)
 sig_def = [("매수 쏠림", "매수 쏠림"), ("거래량 급증", "거래량"), ("가격 출렁임", "가격 변동 폭"), ("LP 공급 부족", "LP 설정")]
 chips = "".join(f'<span class="cz{" on" if flags[k] else ""}">{nm}</span>' for nm, k in sig_def)
-src = "저장된 데이터" if offline or err else "KRX"
+src = "저장된 데이터" if err else "KRX"
 html(f"""
 <div class="note-card">
   <div class="nc-top"><span>포착증권 ETF 노트</span><span class="num">{last_day:%Y.%m.%d} 장마감 · {src}</span></div>
