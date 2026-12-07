@@ -80,6 +80,11 @@ table.hist td {{ text-align: right; padding: .5rem 0; border-bottom: 1px solid {
 .sub2 {{ font-size: .8rem; color: {SUB}; font-weight: 400; margin-top: .15rem; }}
 .say2 {{ font-size: .92rem; color: #3A3F45; margin: .2rem 0 .4rem; line-height: 1.55; }}
 .note {{ font-size: .8rem; color: {SUB}; line-height: 1.55; margin-top: .5rem; }}
+.advice {{ background: #FFF6D6; border-radius: 6px; padding: .75rem .9rem; font-size: .98rem; font-weight: 500; color: {INK}; margin: .6rem 0 .5rem; line-height: 1.55; }}
+.advice .t {{ display: block; font-size: .78rem; font-weight: 700; color: {BRAND_INK}; margin-bottom: .15rem; }}
+.calc {{ font-size: .92rem; color: #3A3F45; line-height: 1.55; padding-top: 1.85rem; }}
+@media (max-width: 640px) {{ .calc {{ padding-top: 0; }} }}
+.score {{ font-size: .88rem; color: #3A3F45; margin: .2rem 0 .8rem; }}
 </style>
 """, unsafe_allow_html=True)
 
@@ -133,6 +138,13 @@ def color_of(v):
 # ---------------------------------------------------------------- 종목 선택
 st.markdown('<div class="brandbar"><span class="wm">포착증권</span><span class="svc">시장 왜곡 포착기</span></div>',
             unsafe_allow_html=True)
+with st.expander("처음이세요? 괴리율이 뭔지 30초 설명"):
+    st.markdown(
+        '<div class="say2"><b>NAV</b>: ETF가 담고 있는 주식·채권의 실제 가치예요.<br>'
+        '<b>괴리율</b>: 거래소 가격이 NAV보다 몇 % 비싼지(+) 싼지(−)예요. +2%면 2% 비싸게 사는 셈이에요.<br>'
+        '<b>LP(유동성공급자)</b>: 가격이 NAV에서 멀어지지 않게 사고팔 물량을 내놓는 증권사예요.<br>'
+        '<b>위험일</b>: 이 종목의 평소 괴리율 범위를 크게 넘어 비싸게 거래된 날이에요. 이런 날은 다음 날 대부분 괴리가 줄어들어요.</div>',
+        unsafe_allow_html=True)
 if "code" not in st.session_state:
     st.session_state.code = "412570"
 if "goto" in st.session_state:          # 오늘의 위험 ETF 목록에서 누른 종목으로 이동
@@ -186,6 +198,31 @@ st.markdown(f"""
 <div class="row1"><span class="lbl">괴리율</span><span class="val num" style="color:{color_of(gap)}">{gap:+.2f}%</span>{badge}</div>
 <div class="say">{say}</div>{bar}
 </div>""", unsafe_allow_html=True)
+
+# ---------------------------------------------------------------- 오늘의 한 줄 조언 · 내 금액 계산 · 성적표
+yr0 = t_all[t_all["일자"] > now["일자"] - timedelta(days=365)]
+r0 = yr0[yr0["위험일"]].dropna(subset=["괴리변화1"])
+if pd.isna(lo):
+    advice = "아직 판정할 데이터가 부족해요."
+elif is_risk:
+    advice = "오늘은 평소보다 비싸게 거래되고 있어요. 급하지 않다면 하루 기다려 보세요."
+elif gap < lo:
+    advice = "오늘은 평소보다 싸게 거래되고 있어요. 괴리율만 보면 사기에 나쁘지 않은 날이에요."
+else:
+    advice = "평소 수준이에요. 괴리율 때문에 매수를 미룰 이유는 없어요."
+st.markdown(f'<div class="advice"><span class="t">오늘의 한 줄 조언</span>{advice}</div>', unsafe_allow_html=True)
+ca, cb = st.columns([1, 1.4])
+amt = ca.number_input("살 금액 (만 원)", min_value=1, max_value=100000, value=100, step=10)
+won = amt * 10000 * gap / (100 + gap)
+cb.markdown(f'<div class="calc">{amt:,}만 원어치를 오늘 종가에 사면 실제 가치(NAV)보다 '
+            f'<b style="color:{color_of(gap)}">약 {abs(won):,.0f}원 {"더 내요" if won > 0 else "덜 내요"}</b>.</div>',
+            unsafe_allow_html=True)
+if len(r0):
+    k = int((r0["괴리변화1"] < 0).sum())
+    st.markdown(f'<div class="score">이 종목 성적표: 최근 1년 위험일 <b>{len(r0)}번</b> 중 <b>{k}번</b>은 다음 날 더 싸졌어요 '
+                f'(평균 {(-r0["괴리변화1"]).mean():.2f}%p).</div>', unsafe_allow_html=True)
+else:
+    st.markdown('<div class="score">이 종목 성적표: 최근 1년 동안 위험일이 없었어요.</div>', unsafe_allow_html=True)
 
 # ---------------------------------------------------------------- 차트
 c1, c2 = st.columns([1, 1])
@@ -328,50 +365,9 @@ else:
                 f'<div class="note">최근 1년. 그날·다음 날은 괴리율, 아낀 몫은 하루 기다렸다면 프리미엄을 얼마나 덜 냈을지(그날 − 다음 날)예요. '
                 f'그사이 시장 자체가 움직이는 효과는 NAV에 반영되므로 빼고 봤어요.</div>', unsafe_allow_html=True)
 
-# ---------------------------------------------------------------- 원인 분석 (1년)
-normal = yr[~yr["위험일"] & yr["Z"].notna()]
-st.markdown('<h3 class="sec">최근 1년, 위험일엔 어떤 신호가 많았나</h3>', unsafe_allow_html=True)
-if len(yr_risk) < 2:
-    st.markdown('<div class="note">위험일이 2일 이상 있어야 비교할 수 있어요.</div>', unsafe_allow_html=True)
-else:
-    fl_r = pd.DataFrame([core.cause_flags(x) for _, x in yr_risk.iterrows()])
-    fl_n = pd.DataFrame([core.cause_flags(x) for _, x in normal.iterrows()])
-    mets = {"매수 쏠림": "초과상승", "거래량": "거래량배수", "가격 변동 폭": "변동폭배수", "LP 설정": "좌수변화"}
-    labels = {"매수 쏠림": "시장 수급", "거래량": "거래량", "가격 변동 폭": "호가 상황", "LP 설정": "LP 공급 부족"}
-    body = ""
-    for k in mets:
-        a1, b1 = int(fl_r[k].sum()), int(len(fl_r) - fl_r[k].sum())
-        a2, b2 = int(fl_n[k].sum()), int(len(fl_n) - fl_n[k].sum())
-        p = stats.fisher_exact([[a1, b1], [a2, b2]], alternative="greater").pvalue
-        body += (f'<tr><td>{labels[k]}</td><td class="num">{fl_r[k].mean() * 100:.0f}%</td>'
-                 f'<td class="num">{fl_n[k].mean() * 100:.0f}%</td>'
-                 f'<td>{"있음" if p < 0.05 else "없음"}</td></tr>')
-    st.markdown(f'<table class="hist"><tr><th>신호</th><th>위험일</th><th>평소</th><th>뚜렷한 차이</th></tr>{body}</table>'
-                f'<div class="note">위험일 {len(yr_risk)}일과 평소 {len(normal)}일 중 신호가 뜬 날의 비율이에요. '
-                '뚜렷한 차이는 위험일에 신호가 더 자주 떴는지 Fisher 정확검정으로 확인해 p &lt; 0.05일 때 "있음"이에요. '
-                '시장 수급 신호는 "괴리가 가격이 뛰어서 생겼나, NAV가 떨어져서 생겼나"를 가르는 것이라 '
-                '위험일에 높게 나오는 게 자연스러워요.</div>',
-                unsafe_allow_html=True)
-
-# ---------------------------------------------------------------- 레버리지 전체 vs 일반 ETF
 U = universe(last_day, core.ENGINE_VERSION)
-st.markdown('<h3 class="sec">레버리지 ETF 전체로 넓혀 보면</h3>', unsafe_allow_html=True)
 keys = ["매수 쏠림", "거래량", "가격 변동 폭", "LP 설정"]
 lab = {"매수 쏠림": "시장 수급", "거래량": "거래량", "가격 변동 폭": "호가 상황", "LP 설정": "LP 공급 부족"}
-stat = {}
-for lev in (True, False):
-    g = U[U["레버리지"] == lev]
-    rr, nn = g[g["위험일"]], g[~g["위험일"] & g["Z"].notna()]
-    stat[lev] = (g["종목코드"].nunique(), len(rr), rr["괴리율"].mean(), {k: (rr["신호_" + k].mean() * 100, nn["신호_" + k].mean() * 100) for k in keys})
-body = "".join(f'<tr><td>{lab[k]}</td><td class="num">{stat[True][3][k][0]:.0f}% / {stat[True][3][k][1]:.0f}%</td>'
-               f'<td class="num">{stat[False][3][k][0]:.0f}% / {stat[False][3][k][1]:.0f}%</td></tr>' for k in keys)
-st.markdown(f'<table class="hist"><tr><th>신호 (위험일 / 평소)</th><th>레버리지 {stat[True][0]}개</th>'
-            f'<th>일반 {stat[False][0]:,}개</th></tr>{body}'
-            f'<tr><td>위험일 평균 괴리율</td><td class="num">{stat[True][2]:+.2f}%</td>'
-            f'<td class="num">{stat[False][2]:+.2f}%</td></tr></table>'
-            f'<div class="note">최근 1년 상장 ETF 전체를 같은 기준으로 계산했어요. 레버리지 ETF의 위험일 {stat[True][1]:,}일, '
-            f'일반 ETF의 위험일 {stat[False][1]:,}일이에요. 이름에 "레버리지"나 "2X"가 들어간 ETF를 레버리지로 묶었어요.</div>',
-            unsafe_allow_html=True)
 
 # ---------------------------------------------------------------- 오늘 전체 ETF 중 위험일
 today = U[(U["일자"] == last_day) & U["위험일"] & (U["괴리율"] >= 0.5) & (U["거래량"] > 0)]
@@ -390,6 +386,63 @@ else:
         if st.button(label, key=f"go_{x['종목코드']}", use_container_width=True):
             st.session_state.goto = x["종목코드"]
             st.rerun()
+
+# ---------------------------------------------------------------- 오늘 싸게 거래되는 ETF (할인일)
+cheap = U[(U["일자"] == last_day) & (U["Z"] < -core.Z_TH) & (U["괴리율"] <= -0.5) & (U["거래량"] > 0)].sort_values("괴리율")
+st.markdown('<h3 class="sec">오늘 싸게 거래되는 ETF</h3>', unsafe_allow_html=True)
+if cheap.empty:
+    st.markdown(f'<div class="note">{last_day:%Y.%m.%d} 기준 평소보다 유난히 싸게 거래된 ETF가 없어요.</div>', unsafe_allow_html=True)
+else:
+    st.markdown(f'<div class="say2">위험일의 반대예요. 가격이 실제 가치보다 평소보다 크게 낮은 ETF {len(cheap)}개 (괴리율 −0.5% 이하). '
+                '분배금 지급 전후처럼 이유가 있는 경우도 있으니 확인하고 보세요.</div>', unsafe_allow_html=True)
+    for _, x in cheap.head(8).iterrows():
+        if st.button(f"{x['종목명']}   괴리율 {x['괴리율']:+.2f}%", key=f"cheap_{x['종목코드']}", use_container_width=True):
+            st.session_state.goto = x["종목코드"]
+            st.rerun()
+
+with st.expander("자세한 분석: 위험일 신호 통계와 레버리지 ETF 비교"):
+    # ---------------------------------------------------------------- 원인 분석 (1년)
+    normal = yr[~yr["위험일"] & yr["Z"].notna()]
+    st.markdown('<h3 class="sec" style="margin-top:.6rem">최근 1년, 위험일엔 어떤 신호가 많았나</h3>', unsafe_allow_html=True)
+    if len(yr_risk) < 2:
+        st.markdown('<div class="note">위험일이 2일 이상 있어야 비교할 수 있어요.</div>', unsafe_allow_html=True)
+    else:
+        fl_r = pd.DataFrame([core.cause_flags(x) for _, x in yr_risk.iterrows()])
+        fl_n = pd.DataFrame([core.cause_flags(x) for _, x in normal.iterrows()])
+        mets = {"매수 쏠림": "초과상승", "거래량": "거래량배수", "가격 변동 폭": "변동폭배수", "LP 설정": "좌수변화"}
+        labels = {"매수 쏠림": "시장 수급", "거래량": "거래량", "가격 변동 폭": "호가 상황", "LP 설정": "LP 공급 부족"}
+        body = ""
+        for k in mets:
+            a1, b1 = int(fl_r[k].sum()), int(len(fl_r) - fl_r[k].sum())
+            a2, b2 = int(fl_n[k].sum()), int(len(fl_n) - fl_n[k].sum())
+            p = stats.fisher_exact([[a1, b1], [a2, b2]], alternative="greater").pvalue
+            body += (f'<tr><td>{labels[k]}</td><td class="num">{fl_r[k].mean() * 100:.0f}%</td>'
+                     f'<td class="num">{fl_n[k].mean() * 100:.0f}%</td>'
+                     f'<td>{"있음" if p < 0.05 else "없음"}</td></tr>')
+        st.markdown(f'<table class="hist"><tr><th>신호</th><th>위험일</th><th>평소</th><th>뚜렷한 차이</th></tr>{body}</table>'
+                    f'<div class="note">위험일 {len(yr_risk)}일과 평소 {len(normal)}일 중 신호가 뜬 날의 비율이에요. '
+                    '뚜렷한 차이는 위험일에 신호가 더 자주 떴는지 Fisher 정확검정으로 확인해 p &lt; 0.05일 때 "있음"이에요. '
+                    '시장 수급 신호는 "괴리가 가격이 뛰어서 생겼나, NAV가 떨어져서 생겼나"를 가르는 것이라 '
+                    '위험일에 높게 나오는 게 자연스러워요.</div>',
+                    unsafe_allow_html=True)
+
+    # ---------------------------------------------------------------- 레버리지 전체 vs 일반 ETF
+    st.markdown('<h3 class="sec" style="margin-top:.6rem">레버리지 ETF 전체로 넓혀 보면</h3>', unsafe_allow_html=True)
+    stat = {}
+    for lev in (True, False):
+        g = U[U["레버리지"] == lev]
+        rr, nn = g[g["위험일"]], g[~g["위험일"] & g["Z"].notna()]
+        stat[lev] = (g["종목코드"].nunique(), len(rr), rr["괴리율"].mean(), {k: (rr["신호_" + k].mean() * 100, nn["신호_" + k].mean() * 100) for k in keys})
+    body = "".join(f'<tr><td>{lab[k]}</td><td class="num">{stat[True][3][k][0]:.0f}% / {stat[True][3][k][1]:.0f}%</td>'
+                   f'<td class="num">{stat[False][3][k][0]:.0f}% / {stat[False][3][k][1]:.0f}%</td></tr>' for k in keys)
+    st.markdown(f'<table class="hist"><tr><th>신호 (위험일 / 평소)</th><th>레버리지 {stat[True][0]}개</th>'
+                f'<th>일반 {stat[False][0]:,}개</th></tr>{body}'
+                f'<tr><td>위험일 평균 괴리율</td><td class="num">{stat[True][2]:+.2f}%</td>'
+                f'<td class="num">{stat[False][2]:+.2f}%</td></tr></table>'
+                f'<div class="note">최근 1년 상장 ETF 전체를 같은 기준으로 계산했어요. 레버리지 ETF의 위험일 {stat[True][1]:,}일, '
+                f'일반 ETF의 위험일 {stat[False][1]:,}일이에요. 이름에 "레버리지"나 "2X"가 들어간 ETF를 레버리지로 묶었어요.</div>',
+                unsafe_allow_html=True)
+
 
 with st.expander("판정 기준 바꾸기"):
     st.slider("평소 범위를 정하는 기간 (거래일)", 10, 60, core.WINDOW, step=5, key="window",
