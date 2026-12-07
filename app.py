@@ -369,36 +369,30 @@ U = universe(last_day, core.ENGINE_VERSION)
 keys = ["매수 쏠림", "거래량", "가격 변동 폭", "LP 설정"]
 lab = {"매수 쏠림": "시장 수급", "거래량": "거래량", "가격 변동 폭": "호가 상황", "LP 설정": "LP 공급 부족"}
 
-# ---------------------------------------------------------------- 오늘 전체 ETF 중 위험일
-today = U[(U["일자"] == last_day) & U["위험일"] & (U["괴리율"] >= 0.5) & (U["거래량"] > 0)]
-today = today[~today["NAV주도"]].sort_values("괴리율", ascending=False)
-st.markdown(f'<h3 class="sec">오늘 위험일인 ETF</h3>', unsafe_allow_html=True)
+# ---------------------------------------------------------------- 오늘의 ETF 레이더 (전체 ETF 중 위험·할인)
+st.markdown('<h3 class="sec">오늘의 ETF 레이더</h3>', unsafe_allow_html=True)
 n_all = int((U["일자"] == last_day).sum())
-if today.empty:
-    st.markdown(f'<div class="note">{last_day:%Y.%m.%d} 기준 {n_all:,}개 중 위험일인 ETF가 없어요.</div>',
-                unsafe_allow_html=True)
+d0 = U[(U["일자"] == last_day) & (U["거래량"] > 0)]
+risky = d0[d0["위험일"] & (d0["괴리율"] >= 0.5) & ~d0["NAV주도"]].sort_values("괴리율", ascending=False)
+cheap = d0[(d0["Z"] < -core.Z_TH) & (d0["괴리율"] <= -0.5)].sort_values("괴리율")
+view = st.segmented_control("레이더", [f"비싼 ETF {len(risky)}", f"싼 ETF {len(cheap)}"], default=f"비싼 ETF {len(risky)}",
+                            label_visibility="collapsed", key="radar") or f"비싼 ETF {len(risky)}"
+pick_df = risky if view.startswith("비싼") else cheap
+desc = ("평소보다 크게 비싸게 거래된 위험일 ETF예요." if view.startswith("비싼")
+        else "평소보다 크게 싸게 거래된 ETF예요. 분배금 전후처럼 이유가 있을 수 있어요.")
+st.markdown(f'<div class="say2">{last_day:%Y.%m.%d} 상장 ETF {n_all:,}개 중. {desc} 줄을 누르면 그 종목으로 바뀌어요.</div>',
+            unsafe_allow_html=True)
+if pick_df.empty:
+    st.markdown('<div class="note">오늘은 해당하는 ETF가 없어요.</div>', unsafe_allow_html=True)
 else:
-    st.markdown(f'<div class="say2">{last_day:%Y.%m.%d} 기준 {n_all:,}개 중 {len(today)}개예요. '
-                '괴리율 0.5% 이상만 보여 줘요. 누르면 그 종목 화면으로 바뀌어요.</div>', unsafe_allow_html=True)
-    for _, x in today.head(8).iterrows():
-        sig_names = [lab[k] for k in keys if x["신호_" + k]]
-        label = f"{x['종목명']}   괴리율 {x['괴리율']:+.2f}%" + (f"   신호: {', '.join(sig_names)}" if sig_names else "")
-        if st.button(label, key=f"go_{x['종목코드']}", use_container_width=True):
-            st.session_state.goto = x["종목코드"]
-            st.rerun()
-
-# ---------------------------------------------------------------- 오늘 싸게 거래되는 ETF (할인일)
-cheap = U[(U["일자"] == last_day) & (U["Z"] < -core.Z_TH) & (U["괴리율"] <= -0.5) & (U["거래량"] > 0)].sort_values("괴리율")
-st.markdown('<h3 class="sec">오늘 싸게 거래되는 ETF</h3>', unsafe_allow_html=True)
-if cheap.empty:
-    st.markdown(f'<div class="note">{last_day:%Y.%m.%d} 기준 평소보다 유난히 싸게 거래된 ETF가 없어요.</div>', unsafe_allow_html=True)
-else:
-    st.markdown(f'<div class="say2">위험일의 반대예요. 가격이 실제 가치보다 평소보다 크게 낮은 ETF {len(cheap)}개 (괴리율 −0.5% 이하). '
-                '분배금 지급 전후처럼 이유가 있는 경우도 있으니 확인하고 보세요.</div>', unsafe_allow_html=True)
-    for _, x in cheap.head(8).iterrows():
-        if st.button(f"{x['종목명']}   괴리율 {x['괴리율']:+.2f}%", key=f"cheap_{x['종목코드']}", use_container_width=True):
-            st.session_state.goto = x["종목코드"]
-            st.rerun()
+    top = pick_df.head(5)
+    tbl = pd.DataFrame({"종목": top["종목명"].values, "괴리율": [f"{v:+.2f}%" for v in top["괴리율"]]})
+    ev = st.dataframe(tbl, hide_index=True, use_container_width=True, on_select="rerun", selection_mode="single-row",
+                      key=f"radar_tbl_{view}_{code}")
+    rows_sel = ev.selection.rows if ev and ev.selection else []
+    if rows_sel:
+        st.session_state.goto = top["종목코드"].iloc[rows_sel[0]]
+        st.rerun()
 
 with st.expander("자세한 분석: 위험일 신호 통계와 레버리지 ETF 비교"):
     # ---------------------------------------------------------------- 원인 분석 (1년)
