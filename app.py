@@ -185,6 +185,18 @@ table.info td.v {{ text-align: right; color: {INK}; font-weight: 500; }}
 .fair span {{ color: {SUB}; }}
 .fair b {{ font-size: 1.05rem; color: {INK}; }}
 .fair em {{ font-style: normal; font-size: .78rem; color: {SUB}; }}
+.fair.lim b {{ color: #2E7D4F; }}
+.acct {{ margin-top: .7rem; padding: .7rem .8rem; border: 1px solid #E6E8EB; border-radius: 6px; font-size: .85rem; }}
+.ac-h {{ display: flex; justify-content: space-between; }}
+.ac-h span {{ color: {SUB}; }}
+.ac-p {{ margin-top: .3rem; color: {SUB}; }}
+.ac-o {{ margin-top: .45rem; border-top: 1px solid #EEF0F2; }}
+.od {{ display: grid; grid-template-columns: 2.6rem 1fr 2.2rem 4.2rem 5rem; gap: .3rem; padding: .3rem 0; border-bottom: 1px solid #F3F4F6; }}
+.od span:nth-child(n+4) {{ text-align: right; }}
+.od .st {{ font-size: .72rem; color: #2E7D4F; }}
+.od .st.wait {{ color: #E08A00; }}
+.od span:nth-child(2) {{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+.ac-e {{ margin-top: .3rem; color: {SUB}; font-size: .8rem; }}
 .st-key-order [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; align-items: flex-end; gap: .5rem; }}
 .st-key-order [data-testid="stColumn"] {{ min-width: 0 !important; width: auto !important; flex: 1.5 1 0 !important; }}
 .st-key-order [data-testid="stColumn"]:nth-child(n+2) {{ flex: 1 1 0 !important; }}
@@ -251,7 +263,7 @@ def color_of(v):
 
 
 def price_chart(t, h=330):
-    """종가·NAV 선 + 위험일(빨간 점·세로 띠) + 주의일(주황 동그라미), 오른쪽 끝에 마지막 값. 증권사 차트처럼 단순하게."""
+    """시장가격·NAV 선 + 위험일(빨간 점·세로 띠) + 주의일(주황 동그라미), 오른쪽 끝에 마지막 값. 증권사 차트처럼 단순하게."""
     risk = t[t["위험일"]]
     warn = t[(~t["위험일"]) & (t["괴리율"] > 0) & (t["Z"] > 1.5)]
     fig = go.Figure()
@@ -260,26 +272,26 @@ def price_chart(t, h=330):
                       y0=0, y1=1, fillcolor=RISK, opacity=0.08, line_width=0, layer="below")
     fig.add_trace(go.Scatter(x=t["일자"], y=t["NAV"], name="NAV", line=dict(color=NAVG, width=1.4),
                              hovertemplate="NAV %{y:,.0f}원<extra></extra>"))
-    fig.add_trace(go.Scatter(x=t["일자"], y=t["종가"], name="종가", line=dict(color=DOWN, width=1.8),
-                             customdata=t["괴리율"], hovertemplate="종가 %{y:,.0f}원 · 괴리율 %{customdata:+.2f}%<extra></extra>"))
+    fig.add_trace(go.Scatter(x=t["일자"], y=t["종가"], name="시장가격", line=dict(color=DOWN, width=1.8),
+                             customdata=t["괴리율"], hovertemplate="시장가격 %{y:,.0f}원 · 괴리율 %{customdata:+.2f}%<extra></extra>"))
     fig.add_trace(go.Scatter(x=risk["일자"], y=risk["종가"], mode="markers", name="고평가",
                              marker=dict(color=RISK, size=9, line=dict(color="#fff", width=1.5)), hoverinfo="skip"))
     fig.add_trace(go.Scatter(x=warn["일자"], y=warn["종가"], mode="markers", name="주의",
                              marker=dict(color="#fff", size=8, line=dict(color=WARN, width=1.8)), hoverinfo="skip"))
     e = t.iloc[-1]
     hi_lab = e["종가"] >= e["NAV"]
-    fig.add_annotation(x=e["일자"], y=e["종가"], text=f"<b>종가 {e['종가']:,.0f}</b>", xanchor="left", showarrow=False,
+    fig.add_annotation(x=e["일자"], y=e["종가"], text=f"<b>시장가격 {e['종가']:,.0f}</b>", xanchor="left", showarrow=False,
                        xshift=4, yshift=8 if hi_lab else -8, font=dict(color=DOWN, size=11))
     fig.add_annotation(x=e["일자"], y=e["NAV"], text=f"<b>NAV {e['NAV']:,.0f}</b>", xanchor="left", showarrow=False,
                        xshift=4, yshift=-8 if hi_lab else 8, font=dict(color=NAVG, size=11))
-    fig.update_layout(height=h, margin=dict(l=0, r=70, t=8, b=0), plot_bgcolor="white", paper_bgcolor="white",
+    fig.update_layout(height=h, margin=dict(l=0, r=96, t=8, b=0), plot_bgcolor="white", paper_bgcolor="white",
                       showlegend=False, hovermode="x unified",
                       font=dict(family="Noto Sans KR, sans-serif", size=11, color=SUB))
     fig.update_xaxes(showgrid=False, showline=False, ticks="", tickformat="%-m월", dtick="M2",
                      range=[t["일자"].min() - timedelta(days=2), t["일자"].max() + timedelta(days=2)])
     fig.update_yaxes(gridcolor="#EEF0F3", tickformat=",", zeroline=False, nticks=5)
     st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-    html(f'<div class="lg"><i style="background:{DOWN}"></i>종가<i style="background:{NAVG}"></i>NAV'
+    html(f'<div class="lg"><i style="background:{DOWN}"></i>시장가격<i style="background:{NAVG}"></i>NAV'
          f'<i class="dot" style="background:{RISK}"></i>고평가<i class="ring" style="border-color:{WARN}"></i>주의</div>')
 
 
@@ -362,6 +374,61 @@ if fair:
     ok = px <= fair
     html(f'<div class="fair num"><span>적정 매수가</span><b>{fair:,}원 이하</b>'
          f'<em>{"현재가가 적정 매수가 안이에요" if ok else f"현재가보다 {px - fair:,.0f}원 낮게 지정가 주문"}</em></div>')
+lim = st.session_state.get("limit")
+if lim and (lim["code"], lim["day"]) == (code, last_day):
+    save = lim["amt"] * 10000 * (lim["px"] - lim["fair"]) / lim["px"]
+    html(f'<div class="fair num lim"><span>지정가 주문(모의)</span><b>{lim["fair"]:,}원</b>'
+         f'<em>{lim["amt"]:,}만 원어치를 지금 가격보다 약 {save:,.0f}원 덜 내고 사요</em></div>')
+
+# 모의 계좌: 세션마다 1,000만 원으로 시작, 새로고침하면 처음으로 돌아감
+SEED = 10_000_000
+acct = st.session_state.setdefault("acct", {"cash": SEED, "orders": []})
+
+
+def held(c):
+    q = cost = 0
+    for o in acct["orders"]:
+        if o["code"] != c or o["state"] != "체결":
+            continue
+        if o["side"] == "매수":
+            q, cost = q + o["qty"], cost + o["qty"] * o["price"]
+        else:
+            cost -= cost * o["qty"] / q if q else 0
+            q -= o["qty"]
+    return q, cost
+
+
+def place(side, price, state="체결"):
+    qty = int(amt * 10000 // price)
+    if side == "매수":
+        if qty < 1 or qty * price > acct["cash"]:
+            return "모의 예수금이 부족해요."
+        acct["cash"] -= qty * price
+    else:
+        qty = min(qty, held(code)[0])
+        if qty < 1:
+            return "모의 계좌에 이 ETF가 없어요. 먼저 매수해 보세요."
+        acct["cash"] += qty * price
+    acct["orders"].append({"code": code, "name": ETF_NAME, "side": side, "qty": qty, "price": int(price), "state": state})
+    return f"모의 {side} {qty:,}주 {'접수' if state == '대기' else '체결'}. 실제 주문은 나가지 않아요."
+
+
+q_now, c_now = held(code)
+pl = q_now * nav - c_now
+rows = "".join(
+    f'<div class="od"><span class="st{" wait" if o["state"] == "대기" else ""}">{o["state"]}</span>'
+    f'<span>{escape(o["name"])}</span><span style="color:{RISK if o["side"] == "매수" else DOWN}">{o["side"]}</span>'
+    f'<span>{o["qty"]:,}주</span><span>{o["price"]:,}원</span></div>'
+    for o in acct["orders"][::-1][:4])
+html(f'<div class="acct num"><div class="ac-h"><span>모의 계좌</span><b>예수금 {acct["cash"]:,}원</b></div>'
+     + (f'<div class="ac-p">보유 {q_now:,}주 · 실제 가치(NAV) 기준 평가손익 '
+        f'<b style="color:{color_of(pl)}">{pl:+,.0f}원</b></div>' if q_now else "")
+     + (f'<div class="ac-o">{rows}</div>' if rows else '<div class="ac-e">아직 주문이 없어요. 금액을 넣고 매수해 보세요.</div>')
+     + '</div>')
+if acct["orders"] and st.button("모의 계좌 처음으로", key="acct_reset"):
+    st.session_state.acct = {"cash": SEED, "orders": []}
+    st.session_state.pop("limit", None)
+    st.rerun()
 
 
 @st.dialog("주문 확인")
@@ -371,11 +438,15 @@ def confirm(side):
             html(f'<div class="dlg-w" style="color:{DOWN}">저평가 구간 매도 주의</div>'
                  f'<div class="dlg-t">괴리율이 <b>{gap:+.2f}%</b>예요. {amt:,}만 원어치를 지금 팔면 실제 가치보다 '
                  f'<b>약 {abs(extra):,.0f}원</b> 덜 받아요. 급하지 않다면 괴리가 줄어든 뒤 파는 게 유리해요.</div>')
+        elif r["위험일"]:
+            html(f'<div class="dlg-ok">고평가 구간 매도</div>'
+                 f'<div class="dlg-t">괴리율이 <b>{gap:+.2f}%</b>예요. {amt:,}만 원어치를 지금 팔면 실제 가치보다 '
+                 f'<b>약 {extra:,.0f}원</b> 더 받아요. 괴리는 보통 하루 만에 줄어서, 팔 계획이었다면 지금이 유리해요.</div>')
         else:
             html(f'<div class="dlg-ok">괴리 부담이 크지 않아요</div>'
                  f'<div class="dlg-t">괴리율 {gap:+.2f}%예요. 지금 팔아도 실제 가치와 큰 차이가 없어요.</div>')
-        if st.button("확인", type="primary", use_container_width=True):
-            st.session_state.toast = "모의 주문이에요. 실제 주문은 나가지 않아요."
+        if st.button("매도", type="primary", use_container_width=True):
+            st.session_state.toast = place("매도", px)
             st.rerun()
         return
     if r["위험일"]:
@@ -388,10 +459,17 @@ def confirm(side):
              f'<div class="dlg-t">괴리율 {gap:+.2f}%, 평소 범위 안이에요. {amt:,}만 원 기준 차이는 약 {abs(extra):,.0f}원이에요.</div>')
     c1, c2 = st.columns(2)
     if c1.button("지정가로 바꾸기" if r["위험일"] else "취소", use_container_width=True):
-        st.session_state.toast = "모의 주문이에요. 실제 주문은 나가지 않아요."
+        if r["위험일"] and fair:
+            msg = place("매수", fair, "대기")
+            if msg.startswith("모의 매수"):
+                st.session_state.limit = {"code": code, "day": last_day, "fair": fair, "px": px, "amt": amt}
+                msg = f"지정가 {fair:,}원으로 바꿨어요. " + msg
+            st.session_state.toast = msg
+        else:
+            st.session_state.toast = "주문을 취소했어요."
         st.rerun()
     if c2.button("그래도 매수" if r["위험일"] else "매수", type="primary", use_container_width=True):
-        st.session_state.toast = "모의 주문이에요. 실제 주문은 나가지 않아요."
+        st.session_state.toast = place("매수", px)
         st.rerun()
 
 
