@@ -1,7 +1,6 @@
 """시장 왜곡 포착기: 테마형 레버리지 ETF 괴리율 위험 탐지
 
-증권 앱의 종목 화면처럼, 한 종목의 현재가와 괴리율 상태를 먼저 보여 주고
-그 아래에 차트, 투자 정보, 위험일 내역을 둔다.
+네이버 증권 같은 모바일 종목 화면 구성: 상단 시세 → 탭(종합·괴리율·ETF 순위·통계).
 
 실행:  streamlit run app.py
 """
@@ -11,6 +10,7 @@ from html import escape
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import streamlit as st
 from scipy import stats
 
@@ -28,60 +28,182 @@ ETFS = {  # 분석 대상 3종 + 대조군
 # 국내 시세 관례: 상승 빨강, 하락 파랑. 위험일 표시는 상승 빨강과 구분되게 한 단계 진한 빨강.
 BRAND, BRAND_INK = "#F7C531", "#8A6A00"   # 포착증권 상징색(노랑)과 흰 바탕 위 글씨용 진한 금색
 UP, DOWN, INK, SUB, LINE, RISK, NAVC = "#E5262B", "#1E5FD1", "#1A1A1A", "#7B8087", "#E8E9EB", "#B3121D", "#8E949B"
-PERIODS = {"3개월": 91, "6개월": 182, "1년": 365, "전체": None}
+NAVG, WARN = "#14936B", "#E08A00"   # NAV 선(초록), 주의일(주황)
+PERIODS = {"1개월": 31, "3개월": 91, "6개월": 182, "1년": 365, "전체": None}
 
 st.markdown(f"""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap');
-.stApp {{ font-family: 'Noto Sans KR', sans-serif; }}
+.stApp {{ font-family: 'Noto Sans KR', sans-serif; background: #fff; }}
 .stApp p, .stApp label, .stApp button p, .stApp input {{ font-family: 'Noto Sans KR', sans-serif; }}
-.block-container {{ padding-top: 2.4rem; max-width: 760px; }}
-.brandbar {{ background: {BRAND}; border-radius: 6px; padding: .7rem 1rem; margin-bottom: .9rem;
-             display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }}
-.brandbar .wm {{ font-size: 1.25rem; font-weight: 700; color: {INK}; letter-spacing: -.02em; }}
-.brandbar .svc {{ font-size: .88rem; color: #3D3300; font-weight: 500; }}
-[data-testid="stBaseButton-segmented_controlActive"] {{ background: {BRAND} !important; border-color: {BRAND} !important; }}
-[data-testid="stBaseButton-segmented_controlActive"] p {{ color: {INK} !important; font-weight: 700; }}
-h3.sec {{ border-left: 4px solid {BRAND}; padding-left: .5rem; }}
-.foot {{ font-size: .75rem; color: {SUB}; border-top: 1px solid {LINE}; margin-top: 2rem; padding-top: .8rem; line-height: 1.6; }}
-header[data-testid="stHeader"] {{ background: transparent; }}
+.block-container {{ padding-top: 1.2rem; max-width: 640px; }}
+header[data-testid="stHeader"] {{ display: none; }}
 .num {{ font-variant-numeric: tabular-nums; }}
-.name {{ font-size: 1.25rem; font-weight: 700; color: {INK}; margin: 0; }}
-.code {{ font-size: .9rem; color: {SUB}; font-weight: 400; margin-left: .35rem; }}
-.price {{ font-size: 2.3rem; font-weight: 700; line-height: 1.15; margin-top: .35rem; }}
-.chg {{ font-size: 1rem; font-weight: 500; margin-left: .5rem; }}
-.asof {{ font-size: .82rem; color: {SUB}; margin-top: .15rem; }}
-.status {{ border-top: 1px solid {LINE}; border-bottom: 1px solid {LINE}; padding: .9rem 0 1rem; margin: .9rem 0 .4rem; }}
-.status .row1 {{ display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }}
-.status .lbl {{ font-size: .95rem; color: {INK}; font-weight: 500; }}
-.status .val {{ font-size: 1.35rem; font-weight: 700; }}
-.badge {{ font-size: .8rem; font-weight: 700; padding: .12rem .5rem; border-radius: 3px; }}
+/* 상단 바 */
+.top {{ display: flex; align-items: center; justify-content: space-between; padding: .2rem 0 .6rem; }}
+.logo {{ font-size: 1.15rem; font-weight: 700; color: {INK}; letter-spacing: -.03em; }}
+.logo i {{ display: inline-block; width: .62rem; height: .62rem; background: {BRAND}; border-radius: 2px; margin-right: .35rem; font-style: normal; }}
+.svc {{ font-size: .8rem; color: {SUB}; }}
+/* 종목 헤더 */
+.hd {{ margin-top: .7rem; }}
+.hd .nm {{ font-size: 1.2rem; font-weight: 700; color: {INK}; letter-spacing: -.02em; }}
+.hd .meta {{ font-size: .8rem; color: {SUB}; margin-top: .1rem; }}
+.chip {{ display: inline-block; font-size: .72rem; color: #555B62; background: #F2F3F5; border-radius: 3px; padding: .05rem .35rem; margin-left: .3rem; }}
+.hd .px {{ font-size: 2rem; font-weight: 700; line-height: 1.2; margin-top: .4rem; letter-spacing: -.02em; }}
+.hd .px small {{ font-size: 1rem; font-weight: 500; }}
+.hd .ch {{ font-size: .95rem; font-weight: 500; }}
+.strip {{ display: flex; gap: 1.1rem; font-size: .85rem; color: {SUB}; margin: .6rem 0 .2rem; flex-wrap: wrap; }}
+.strip b {{ color: {INK}; font-weight: 700; margin-left: .25rem; }}
+/* 탭 (밑줄형) */
+.st-key-tab {{ width: 100% !important; border-bottom: 1px solid {LINE}; margin-top: .4rem; }}
+.st-key-tab [role="radiogroup"] {{ gap: 0; flex-wrap: nowrap; }}
+.st-key-tab button[data-variant="segmented_control"] {{ border: none !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important;
+                      padding: .55rem .2rem !important; margin-right: 1.1rem; min-height: 0; border-bottom: 2px solid transparent !important; }}
+.st-key-tab button[data-variant="segmented_control"] p {{ font-size: 1rem !important; color: {SUB} !important; font-weight: 500 !important; }}
+.st-key-tab button[data-variant="segmented_control"][data-selected="true"] {{ border-bottom: 2px solid {INK} !important; background: transparent !important; }}
+.st-key-tab button[data-variant="segmented_control"][data-selected="true"] p {{ color: {INK} !important; font-weight: 700 !important; }}
+/* 기간·보기 칩 */
+[data-testid="stButtonGroup"] button {{ min-height: 0; padding: .2rem .7rem; }}
+button[data-variant="segmented_control"] {{ border-color: {LINE} !important; }}
+button[data-variant="segmented_control"] p {{ font-size: .85rem; color: {SUB}; }}
+button[data-variant="segmented_control"][data-selected="true"] {{ background: {INK} !important; border-color: {INK} !important; }}
+button[data-variant="segmented_control"][data-selected="true"] p {{ color: #fff !important; font-weight: 700; font-size: .85rem; }}
+/* 구역 */
+.band {{ height: 8px; background: #F2F3F5; margin: 1.3rem -3rem 1.1rem; }}
+@media (max-width: 640px) {{ .band {{ margin-left: -1rem; margin-right: -1rem; }} }}
+.stMarkdown h3.sec, h3.sec {{ font-size: 1.1rem !important; font-weight: 700 !important; color: {INK} !important; margin: 0 0 .55rem !important; padding: 0 !important; letter-spacing: -.02em; }}
+h3.sec small {{ font-size: .78rem; color: {SUB}; font-weight: 400; margin-left: .35rem; }}
+/* 괴리율 진단 */
+.diag .row1 {{ display: flex; align-items: center; gap: .5rem; }}
+.diag .val {{ font-size: 1.6rem; font-weight: 700; }}
+.badge {{ font-size: .75rem; font-weight: 700; padding: .12rem .45rem; border-radius: 3px; }}
 .badge.ok {{ color: #2E7D4F; background: #E8F4EC; }}
 .badge.risk {{ color: #fff; background: {RISK}; }}
-.status .say {{ font-size: .92rem; color: #3A3F45; margin-top: .35rem; line-height: 1.55; }}
-.range {{ position: relative; height: 6px; background: #EEF0F2; border-radius: 3px; margin: 1.1rem 0 .3rem; }}
-.range .band {{ position: absolute; top: 0; bottom: 0; background: #CFD8E6; border-radius: 3px; }}
+.badge.cheap {{ color: {DOWN}; background: #E8EFFB; }}
+.diag .say {{ font-size: .92rem; color: #3A3F45; margin-top: .3rem; line-height: 1.6; }}
+.range {{ position: relative; height: 6px; background: #EEF0F2; border-radius: 3px; margin: 1.1rem 0 .35rem; }}
+.range .bd {{ position: absolute; top: 0; bottom: 0; background: #CFD8E6; border-radius: 3px; }}
 .range .dot {{ position: absolute; top: -5px; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #fff;
                box-shadow: 0 0 0 1px {INK}; transform: translateX(-50%); }}
-.range-lab {{ display: flex; justify-content: space-between; font-size: .78rem; color: {SUB}; }}
-h3.sec {{ font-size: 1.05rem; font-weight: 700; color: {INK}; margin: 1.6rem 0 .5rem; }}
-table.info, table.hist {{ border: none !important; }}
-table.info tr, table.hist tr {{ border: none !important; background: transparent !important; }}
-table.info td, table.hist td, table.hist th {{ border-left: none !important; border-right: none !important; border-top: none !important; }}
-table.hist th + th, table.hist td + td {{ padding-left: .8rem !important; }}
-table.info {{ width: 100%; border-collapse: collapse; font-size: .92rem; }}
-table.info td {{ padding: .55rem 0; border-bottom: 1px solid {LINE}; }}
-table.info td.k {{ color: {SUB}; width: 45%; }}
-table.info td.v {{ text-align: right; color: {INK}; font-weight: 500; }}
-table.hist {{ width: 100%; border-collapse: collapse; font-size: .9rem; }}
-table.hist th {{ font-weight: 500; color: {SUB}; text-align: right; padding: .45rem 0; border-bottom: 1px solid {INK}; }}
+.range-lab {{ display: flex; justify-content: space-between; font-size: .75rem; color: {SUB}; }}
+.tip {{ background: #FFF8DC; border-radius: 6px; padding: .65rem .8rem; font-size: .9rem; color: {INK}; margin-top: .8rem; line-height: 1.55; }}
+.tip b {{ color: {BRAND_INK}; margin-right: .3rem; }}
+/* 투자정보 격자 */
+.grid {{ display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.2rem; font-size: .88rem; }}
+.grid div {{ display: flex; justify-content: space-between; padding: .5rem 0; border-bottom: 1px solid #F0F1F3; }}
+.grid span {{ color: {SUB}; }}
+.grid b {{ color: {INK}; font-weight: 500; text-align: right; }}
+/* 목록·표 */
+table.hist, table.info {{ border: none !important; width: 100%; border-collapse: collapse; }}
+table.hist tr, table.info tr {{ border: none !important; background: transparent !important; }}
+table.hist td, table.hist th, table.info td {{ border-left: none !important; border-right: none !important; border-top: none !important; }}
+table.hist {{ font-size: .88rem; }}
+table.hist th {{ font-weight: 400; color: {SUB}; text-align: right; padding: .45rem 0; border-bottom: 1px solid {LINE} !important; font-size: .8rem; }}
 table.hist th:first-child, table.hist td:first-child {{ text-align: left; }}
-table.hist td {{ text-align: right; padding: .5rem 0; border-bottom: 1px solid {LINE}; }}
-.sub2 {{ font-size: .8rem; color: {SUB}; font-weight: 400; margin-top: .15rem; }}
-.say2 {{ font-size: .92rem; color: #3A3F45; margin: .2rem 0 .4rem; line-height: 1.55; }}
-.note {{ font-size: .8rem; color: {SUB}; line-height: 1.55; margin-top: .5rem; }}
+table.hist th + th, table.hist td + td {{ padding-left: .8rem !important; }}
+table.hist td {{ text-align: right; padding: .55rem 0; border-bottom: 1px solid #F0F1F3 !important; }}
+table.info {{ font-size: .9rem; }}
+table.info td {{ padding: .6rem 0; border-bottom: 1px solid #F0F1F3 !important; }}
+table.info td.k {{ color: {INK}; width: 52%; }}
+table.info td.v {{ text-align: right; color: {INK}; font-weight: 500; }}
+.sub2 {{ font-size: .78rem; color: {SUB}; font-weight: 400; margin-top: .15rem; }}
+.rank a {{ display: flex; align-items: center; gap: .7rem; padding: .7rem 0; border-bottom: 1px solid #F0F1F3; text-decoration: none !important; color: {INK} !important; }}
+.rank .no {{ width: 1.2rem; font-weight: 700; color: {INK}; font-size: .9rem; text-align: center; }}
+.rank .nm {{ flex: 1; font-size: .93rem; line-height: 1.35; }}
+.rank .nm small {{ display: block; color: {SUB}; font-size: .75rem; }}
+.rank .rt {{ text-align: right; font-size: .93rem; font-weight: 700; }}
+.rank .rt small {{ display: block; color: {SUB}; font-size: .75rem; font-weight: 400; }}
+.say2 {{ font-size: .9rem; color: #3A3F45; margin: 0 0 .5rem; line-height: 1.6; }}
+.note {{ font-size: .78rem; color: {SUB}; line-height: 1.6; margin-top: .5rem; }}
+.calc {{ font-size: .92rem; color: #3A3F45; line-height: 1.55; padding-top: 1.85rem; }}
+@media (max-width: 640px) {{ .calc {{ padding-top: 0; }} }}
+.foot {{ font-size: .75rem; color: {SUB}; background: #F7F8FA; margin: 2rem -3rem 0; padding: 1rem 3rem; line-height: 1.6; }}
+@media (max-width: 640px) {{ .foot {{ margin-left: -1rem; margin-right: -1rem; padding: 1rem; }} }}
+[data-testid="stExpander"] details {{ border-color: {LINE}; }}
+.hero {{ background: #FFF8DC; border-radius: 8px; padding: .85rem .95rem; margin-bottom: .8rem; line-height: 1.45; }}
+.hero span {{ display: block; font-size: .82rem; color: {BRAND_INK}; font-weight: 500; }}
+.hero b {{ font-size: 1.25rem; color: {INK}; }}
+.hero em {{ display: block; font-style: normal; font-size: .82rem; color: {SUB}; margin-top: .1rem; }}
+.lg {{ display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .8rem; font-size: .78rem; color: {INK}; margin: .2rem 0 1rem; }}
+.lg i {{ display: inline-block; width: 14px; height: 2px; margin-right: -.45rem; }}
+.lg i.dash {{ height: 0; border-top: 2px dotted; }}
+.lg i.dot {{ width: 8px; height: 8px; border-radius: 50%; }}
+.lg i.ring {{ width: 6px; height: 6px; border-radius: 50%; border: 2px solid; background: #fff; }}
+.lg i.box {{ width: 10px; height: 10px; border-radius: 2px; background: rgba(30,95,209,0.14); }}
+.st-key-stepper [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; gap: .4rem; }}
+.st-key-stepper [data-testid="stColumn"] {{ min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }}
+.st-key-stepper [data-testid="stColumn"]:nth-child(2) {{ flex: .55 1 0 !important; }}
+.st-key-stepper button {{ padding: .35rem .3rem; }}
+.st-key-stepper button p {{ font-size: .85rem; white-space: nowrap; }}
+.stepn small {{ display: block; font-size: .68rem; color: {SUB}; font-weight: 400; }}
+.stepn {{ text-align: center; font-size: .95rem; font-weight: 700; color: {INK}; padding-top: .1rem; line-height: 1.3; }}
+.st-key-dummy {{}}
+.dayc {{ border: 1px solid {LINE}; border-radius: 8px; padding: .85rem .95rem; }}
+.dayc .d1 {{ display: flex; justify-content: space-between; align-items: baseline; font-size: 1rem; }}
+.dayc .d1 b {{ font-size: 1.1rem; }}
+.dayc .d2 {{ font-size: .85rem; color: #3A3F45; margin: .3rem 0 .7rem; line-height: 1.55; }}
+.dayc .d3 {{ font-size: .8rem; color: {SUB}; margin-bottom: .2rem; }}
+.sig {{ display: grid; grid-template-columns: auto auto 1fr; gap: .5rem; align-items: baseline; padding: .45rem 0; border-top: 1px solid #F0F1F3; font-size: .86rem; }}
+.sig b {{ font-weight: 700; color: {INK}; white-space: nowrap; }}
+.sig span:last-child {{ color: #3A3F45; }}
+[data-testid="stExpander"] summary p {{ font-size: .92rem; font-weight: 500; }}
+.note-card {{ border: 1px solid {LINE}; border-top: 4px solid {BRAND}; border-radius: 4px; padding: .9rem 1rem 1rem; margin-top: .9rem; }}
+.nc-top {{ display: flex; justify-content: space-between; font-size: .75rem; color: {SUB}; padding-bottom: .55rem; border-bottom: 1px solid #F0F1F3; }}
+.nc-top span:first-child {{ font-weight: 700; color: {BRAND_INK}; }}
+.nc-name {{ font-size: 1.2rem; font-weight: 700; color: {INK}; margin-top: .7rem; letter-spacing: -.02em; line-height: 1.3; }}
+.nc-code {{ font-size: .78rem; color: {SUB}; }}
+.nc-lab {{ font-size: .95rem; font-weight: 700; color: {INK}; }}
+.nc-lab small {{ display: block; font-size: .72rem; color: {SUB}; font-weight: 400; }}
+.stamp {{ font-size: 1.45rem; font-weight: 700; border: 2.5px solid; border-radius: 6px; padding: .15rem .8rem; letter-spacing: -.01em; transform: rotate(-3deg); }}
+.nc-why {{ font-size: .93rem; color: #3A3F45; line-height: 1.6; }}
+.nc-nums {{ display: grid; grid-template-columns: repeat(3, 1fr); margin: .9rem 0 .2rem; border-top: 1px solid #F0F1F3; border-bottom: 1px solid #F0F1F3; }}
+.nc-nums div {{ padding: .6rem 0; text-align: center; }}
+.nc-nums div + div {{ border-left: 1px solid #F0F1F3; }}
+.nc-nums span {{ display: block; font-size: .75rem; color: {SUB}; }}
+.nc-nums b {{ display: block; font-size: 1.1rem; color: {INK}; margin: .1rem 0; }}
+.nc-nums small {{ display: block; font-size: .68rem; color: {SUB}; }}
+.nc-won {{ font-size: .88rem; color: #3A3F45; margin-top: .6rem; }}
+.after {{ border-radius: 4px; padding: .8rem 1rem; margin-top: .6rem; }}
+.after.ok {{ background: #EEF4FD; }}
+.after.bad {{ background: #FDEEEE; }}
+.af-t {{ font-size: .78rem; color: {SUB}; }}
+.af-b {{ font-size: 1.05rem; color: {INK}; margin: .15rem 0; }}
+.af-s {{ font-size: .9rem; color: #3A3F45; }}
+.rec {{ font-size: .9rem; color: #3A3F45; line-height: 1.6; margin-top: .9rem; padding: .7rem .9rem; background: #F7F8FA; border-radius: 4px; }}
+.rec span {{ display: block; font-size: .78rem; color: {SUB}; margin-top: .2rem; }}
+.nc-head {{ display: flex; justify-content: space-between; align-items: center; gap: .8rem; margin-top: .75rem; }}
+.nc-op {{ text-align: center; flex: none; }}
+.nc-op small {{ display: block; font-size: .72rem; color: {SUB}; margin-top: .45rem; }}
+.nc-sig {{ display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .8rem; }}
+.nc-sl {{ font-size: .75rem; color: {SUB}; margin-right: .2rem; }}
+.cz {{ font-size: .75rem; color: #A3A9B1; border: 1px solid #E3E5E8; border-radius: 3px; padding: .1rem .4rem; }}
+.cz.on {{ color: #fff; background: #13213B; border-color: #13213B; }}
+.sec-row {{ display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .3rem; }}
+.kpi {{ font-size: .8rem; color: {SUB}; }}
+.kpi b {{ color: {INK}; }}
+.fair {{ display: flex; align-items: baseline; gap: .5rem; flex-wrap: wrap; font-size: .9rem; margin-top: .2rem; }}
+.fair span {{ color: {SUB}; }}
+.fair b {{ font-size: 1.05rem; color: {INK}; }}
+.fair em {{ font-style: normal; font-size: .78rem; color: {SUB}; }}
+.st-key-order [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; align-items: flex-end; gap: .5rem; }}
+.st-key-order [data-testid="stColumn"] {{ min-width: 0 !important; width: auto !important; flex: 1.5 1 0 !important; }}
+.st-key-order [data-testid="stColumn"]:nth-child(n+2) {{ flex: 1 1 0 !important; }}
+.st-key-sell button {{ background: {DOWN} !important; border-color: {DOWN} !important; height: 2.6rem; }}
+.st-key-sell button p {{ color: #fff !important; font-weight: 700; font-size: 1rem; }}
+.st-key-buy button {{ background: {RISK} !important; border-color: {RISK} !important; height: 2.6rem; }}
+.st-key-buy button p {{ color: #fff !important; font-weight: 700; font-size: 1rem; }}
+.dlg-w {{ font-size: 1.15rem; font-weight: 700; color: {RISK}; margin-bottom: .4rem; }}
+.dlg-ok {{ font-size: 1.15rem; font-weight: 700; color: #2E7D4F; margin-bottom: .4rem; }}
+.dlg-t {{ font-size: .95rem; line-height: 1.6; color: {INK}; }}
+.dlg-f {{ background: #FFF8DC; border-radius: 4px; padding: .6rem .75rem; margin: .8rem 0 .4rem; font-size: .9rem; }}
 </style>
 """, unsafe_allow_html=True)
+
+BAND = '<div class="band"></div>'
+
+
+def html(s):
+    st.markdown(s, unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------- 데이터
@@ -130,280 +252,199 @@ def color_of(v):
     return UP if v > 0 else DOWN if v < 0 else INK
 
 
-# ---------------------------------------------------------------- 종목 선택
-st.markdown('<div class="brandbar"><span class="wm">포착증권</span><span class="svc">시장 왜곡 포착기</span></div>',
-            unsafe_allow_html=True)
+
+def price_chart(t, h=330):
+    """종가·NAV 선 + 위험일(빨간 점·세로 띠) + 주의일(주황 동그라미), 오른쪽 끝에 마지막 값. 증권사 차트처럼 단순하게."""
+    risk = t[t["위험일"]]
+    warn = t[(~t["위험일"]) & (t["괴리율"] > 0) & (t["Z"] > 1.5)]
+    fig = go.Figure()
+    for d in risk["일자"]:
+        fig.add_shape(type="rect", xref="x", yref="paper", x0=d - timedelta(days=1.2), x1=d + timedelta(days=1.2),
+                      y0=0, y1=1, fillcolor=RISK, opacity=0.08, line_width=0, layer="below")
+    fig.add_trace(go.Scatter(x=t["일자"], y=t["NAV"], name="NAV", line=dict(color=NAVG, width=1.4),
+                             hovertemplate="NAV %{y:,.0f}원<extra></extra>"))
+    fig.add_trace(go.Scatter(x=t["일자"], y=t["종가"], name="종가", line=dict(color=DOWN, width=1.8),
+                             customdata=t["괴리율"], hovertemplate="종가 %{y:,.0f}원 · 괴리율 %{customdata:+.2f}%<extra></extra>"))
+    fig.add_trace(go.Scatter(x=risk["일자"], y=risk["종가"], mode="markers", name="고평가",
+                             marker=dict(color=RISK, size=9, line=dict(color="#fff", width=1.5)), hoverinfo="skip"))
+    fig.add_trace(go.Scatter(x=warn["일자"], y=warn["종가"], mode="markers", name="주의",
+                             marker=dict(color="#fff", size=8, line=dict(color=WARN, width=1.8)), hoverinfo="skip"))
+    e = t.iloc[-1]
+    hi_lab = e["종가"] >= e["NAV"]
+    fig.add_annotation(x=e["일자"], y=e["종가"], text=f"<b>종가 {e['종가']:,.0f}</b>", xanchor="left", showarrow=False,
+                       xshift=4, yshift=8 if hi_lab else -8, font=dict(color=DOWN, size=11))
+    fig.add_annotation(x=e["일자"], y=e["NAV"], text=f"<b>NAV {e['NAV']:,.0f}</b>", xanchor="left", showarrow=False,
+                       xshift=4, yshift=-8 if hi_lab else 8, font=dict(color=NAVG, size=11))
+    fig.update_layout(height=h, margin=dict(l=0, r=70, t=8, b=0), plot_bgcolor="white", paper_bgcolor="white",
+                      showlegend=False, hovermode="x unified",
+                      font=dict(family="Noto Sans KR, sans-serif", size=11, color=SUB))
+    fig.update_xaxes(showgrid=False, showline=False, ticks="", tickformat="%-m월", dtick="M2",
+                     range=[t["일자"].min() - timedelta(days=2), t["일자"].max() + timedelta(days=2)])
+    fig.update_yaxes(gridcolor="#EEF0F3", tickformat=",", zeroline=False, nticks=5)
+    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+    html(f'<div class="lg"><i style="background:{DOWN}"></i>종가<i style="background:{NAVG}"></i>NAV'
+         f'<i class="dot" style="background:{RISK}"></i>고평가<i class="ring" style="border-color:{WARN}"></i>주의</div>')
+
+
+# ---------------------------------------------------------------- 상단 바 · 종목 검색
+html('<div class="top"><span class="logo"><i></i>포착증권</span><span class="svc">시장 왜곡 포착기</span></div>')
+codes = list(ETFS) + [c for c in NAMES.index if c not in ETFS]
 if "code" not in st.session_state:
     st.session_state.code = "412570"
-if "goto" in st.session_state:          # 오늘의 위험 ETF 목록에서 누른 종목으로 이동
-    st.session_state.code = st.session_state.pop("goto")
-codes = list(ETFS) + [c for c in NAMES.index if c not in ETFS]
-code = st.selectbox("종목", codes, key="code", label_visibility="collapsed",
-                    format_func=lambda c: f"{ETFS.get(c) or NAMES.get(c, c)} ({c})")
+qp = st.query_params.get("code")
+if qp in NAMES.index and st.session_state.get("qp_used") != qp:
+    st.session_state.code = qp
+    st.session_state.qp_used = qp
+code = st.selectbox("종목 검색", codes, key="code", label_visibility="collapsed",
+                    format_func=lambda c: f"{ETFS.get(c) or NAMES.get(c, c)}  {c}")
+if st.query_params.get("code") != code:
+    st.query_params["code"] = code
+    st.session_state.qp_used = code
 ETF_NAME = ETFS.get(code) or NAMES.get(code, code)
 window = st.session_state.get("window", core.WINDOW)
 t_all = signals(code, window)
-now = t_all.iloc[-1]
-
-# ---------------------------------------------------------------- 현재가 (가장 먼저 보이는 곳)
-chg = now["전일대비"]
-chg_pct = chg / (now["종가"] - chg) * 100 if pd.notna(chg) else np.nan
-arrow = "▲" if chg > 0 else "▼" if chg < 0 else ""
-src = "저장된 데이터" if offline or err else "KRX 공식 데이터"
-st.markdown(f"""
-<div><span class="name">{escape(ETF_NAME)}</span><span class="code">{code}</span></div>
-<div class="price num" style="color:{color_of(chg)}">{now['종가']:,.0f}<span style="font-size:1.1rem">원</span>
-<span class="chg num">{arrow} {abs(chg):,.0f} ({signed(chg_pct, '%')})</span></div>
-<div class="asof">{now['일자']:%Y.%m.%d} 장 마감 기준, {src}. 실시간 시세가 아닙니다.</div>
-""", unsafe_allow_html=True)
-if err:
-    st.caption(err)
-
-# ---------------------------------------------------------------- 괴리율 상태 + 평소 범위 막대
-gap, lo, hi = now["괴리율"], now["하한"], now["상한"]
-is_risk = bool(now["위험일"])
-if pd.isna(lo):
-    say, badge = "판정에 필요한 과거 데이터가 부족해요.", ""
-elif is_risk:
-    say = (f"지금 가격이 실제 가치(NAV)보다 평소보다 크게 비싸요. 평소 괴리율은 {lo:+.2f}% ~ {hi:+.2f}%인데 "
-           f"오늘은 {gap:+.2f}%예요. 지금 사면 그만큼 비싸게 사는 셈이에요.")
-    badge = '<span class="badge risk">위험</span>'
-else:
-    say = (f"가격이 실제 가치(NAV)와 평소만큼만 차이 나요. 평소 괴리율 {lo:+.2f}% ~ {hi:+.2f}% 안에 있어요.")
-    badge = '<span class="badge ok">정상</span>'
-
-bar = ""
-if pd.notna(lo):
-    span_lo, span_hi = min(lo, gap) - 0.5, max(hi, gap) + 0.5
-    pos = lambda v: (v - span_lo) / (span_hi - span_lo) * 100
-    bar = f"""
-<div class="range"><div class="band" style="left:{pos(lo):.1f}%;width:{pos(hi) - pos(lo):.1f}%"></div>
-<div class="dot" style="left:{pos(gap):.1f}%;background:{RISK if is_risk else INK}"></div></div>
-<div class="range-lab num"><span>평소 하단 {lo:+.2f}%</span><span>오늘 {gap:+.2f}%</span><span>평소 상단 {hi:+.2f}%</span></div>"""
-
-st.markdown(f"""
-<div class="status">
-<div class="row1"><span class="lbl">괴리율</span><span class="val num" style="color:{color_of(gap)}">{gap:+.2f}%</span>{badge}</div>
-<div class="say">{say}</div>{bar}
-</div>""", unsafe_allow_html=True)
-
-# ---------------------------------------------------------------- 차트
-c1, c2 = st.columns([1, 1])
-mode = c1.segmented_control("차트", ["가격", "괴리율"], default="가격", label_visibility="collapsed") or "가격"
-period = c2.segmented_control("기간", list(PERIODS), default="3개월", label_visibility="collapsed") or "1년"
-days = PERIODS[period]
+t_all["주의일"] = (~t_all["위험일"]) & (t_all["괴리율"] > 0) & (t_all["Z"] > 1.5)
+last_i = t_all.index[-1]
 last_day = t_all["일자"].max()
-t = t_all if days is None else t_all[t_all["일자"] > last_day - timedelta(days=days)]
-risk = t[t["위험일"]]
-
-fig = go.Figure()
-if mode == "가격":
-    has_ohlc = {"시가", "고가", "저가"} <= set(t.columns) and t["시가"].notna().any()
-    if has_ohlc:
-        fig.add_trace(go.Candlestick(x=t["일자"], open=t["시가"], high=t["고가"], low=t["저가"], close=t["종가"],
-                                     name="가격", increasing=dict(line=dict(color=UP, width=1), fillcolor=UP),
-                                     decreasing=dict(line=dict(color=DOWN, width=1), fillcolor=DOWN),
-                                     hoverinfo="x+y"))
-        top = risk["고가"] * 1.04
-    else:
-        fig.add_trace(go.Scatter(x=t["일자"], y=t["종가"], name="종가", line=dict(color=DOWN, width=2)))
-        top = risk["종가"]
-    fig.add_trace(go.Scatter(x=t["일자"], y=t["이평"], name="20일 이동평균", line=dict(color="#3FAE5A", width=1.3),
-                             hovertemplate="20일 평균 %{y:,.0f}원<extra></extra>"))
-    fig.add_trace(go.Scatter(x=t["일자"], y=t["NAV"], name="NAV", line=dict(color=NAVC, width=1.2, dash="dot"),
-                             hovertemplate="NAV %{y:,.0f}원<extra></extra>"))
-    fig.add_trace(go.Scatter(x=risk["일자"], y=top, name="위험일", mode="markers",
-                             marker=dict(color=RISK, size=10, symbol="triangle-down", line=dict(color="#fff", width=1)),
-                             customdata=risk["괴리율"], hovertemplate="위험일 괴리율 %{customdata:+.2f}%<extra></extra>"))
-    fig.update_xaxes(rangeslider_visible=False, rangebreaks=[dict(bounds=["sat", "mon"])])
-    fig.update_yaxes(tickformat=",", ticksuffix="원")
-else:
-    fig.add_trace(go.Scatter(x=t["일자"], y=t["상한"], line=dict(width=0), hoverinfo="skip", showlegend=False))
-    fig.add_trace(go.Scatter(x=t["일자"], y=t["하한"], line=dict(width=0), fill="tonexty",
-                             fillcolor="rgba(30,95,209,0.10)", name="평소 범위", hoverinfo="skip"))
-    fig.add_trace(go.Scatter(x=t["일자"], y=t["괴리율"], name="괴리율", line=dict(color=DOWN, width=1.6),
-                             hovertemplate="괴리율 %{y:+.2f}%<extra></extra>"))
-    fig.add_trace(go.Scatter(x=risk["일자"], y=risk["괴리율"], name="위험일", mode="markers",
-                             marker=dict(color=RISK, size=9, line=dict(color="#fff", width=2)),
-                             hovertemplate="위험일 %{y:+.2f}%<extra></extra>"))
-    fig.add_hline(y=0, line_color="#C4C8CD", line_width=1)
-    fig.update_yaxes(ticksuffix="%")
-fig.update_layout(height=320, margin=dict(l=0, r=0, t=8, b=0), plot_bgcolor="white", paper_bgcolor="white",
-                  hovermode="x unified", font=dict(family="Noto Sans KR, sans-serif", size=12, color=SUB),
-                  legend=dict(orientation="h", y=1.1, x=0, font=dict(color=INK)))
-fig.update_xaxes(showgrid=False, linecolor=LINE, tickformat="%m.%d" if days and days <= 182 else "%y.%m")
-fig.update_yaxes(gridcolor="#F0F1F3", side="right")
-st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-st.markdown(f'<div class="note">빨간 표시는 괴리율이 평소 범위를 크게 넘은 위험일이에요. '
-            f'이 기간에 {len(risk)}일 있었어요.</div>', unsafe_allow_html=True)
-
-# 최근 1년 범위 (아래 여러 곳에서 씀)
 yr = t_all[t_all["일자"] > last_day - timedelta(days=365)]
 yr_risk = yr[yr["위험일"]]
 
-# ---------------------------------------------------------------- 투자 정보
-last_risk = t_all.loc[t_all["위험일"], "일자"].max()
-info = [
-    ("NAV (실제 가치)", f"{now['NAV']:,.2f}원"),
-    ("괴리율", signed(gap, "%")),
-    ("평소 괴리율 범위", "–" if pd.isna(lo) else f"{lo:+.2f}% ~ {hi:+.2f}%"),
-    ("최근 1년 위험일", f"{len(yr_risk)}일"),
-    ("마지막 위험일", "없음" if pd.isna(last_risk) else f"{last_risk:%Y.%m.%d}"),
-    ("거래량", f"{now['거래량']:,.0f}주" + ("" if pd.isna(now['거래량배수']) else f" (평소의 {now['거래량배수']:.1f}배)")),
-    ("기초지수 등락률", signed(now.get("지수등락률", np.nan), "%")),
-]
-rows = "".join(f'<tr><td class="k">{k}</td><td class="v num">{v}</td></tr>' for k, v in info)
-st.markdown(f'<h3 class="sec">투자 정보</h3><table class="info">{rows}</table>', unsafe_allow_html=True)
+ETF_NAME = ETFS.get(code) or NAMES.get(code, code)
+window = st.session_state.get("window", core.WINDOW)
+t_all = signals(code, window)
+r = t_all.iloc[-1]
+last_day = r["일자"]
+yr = t_all[t_all["일자"] > last_day - timedelta(days=365)]
+yr_risk = yr[yr["위험일"]]
+gap, lo, hi, nav, px = r["괴리율"], r["하한"], r["상한"], r["NAV"], r["종가"]
 
-# ---------------------------------------------------------------- 괴리율 원인 점검
-st.markdown('<h3 class="sec">괴리율 원인 점검</h3>', unsafe_allow_html=True)
-choices = [t_all.index[-1]] + list(yr_risk.index[::-1])
-pick = st.selectbox("점검할 날", choices, label_visibility="collapsed",
-                    format_func=lambda i: (f"오늘 ({t_all.at[i, '일자']:%Y.%m.%d})" if i == t_all.index[-1]
-                                           else f"위험일 {t_all.at[i, '일자']:%Y.%m.%d}  괴리율 {t_all.at[i, '괴리율']:+.2f}%"))
-r = t_all.loc[pick]
+# ---------------------------------------------------------------- 의견 (증권 리포트식: 고평가·적정·저평가)
+if pd.isna(lo):
+    op, oc, act, why = "보류", SUB, "의견 없음", "판단에 필요한 데이터가 부족해요."
+elif r["위험일"]:
+    op, oc, act = "고평가", RISK, "단기 관망"
+    why = f"실제 가치보다 {gap:.2f}% 비싸요. 평소 상단 {hi:+.2f}%를 넘었어요."
+elif gap < lo:
+    op, oc, act = "저평가", DOWN, "분할 매수 검토"
+    why = f"실제 가치보다 {abs(gap):.2f}% 싸요. 평소 하단 {lo:+.2f}% 아래예요."
+else:
+    op, oc, act = "적정", "#2E7D4F", "괴리 부담 없음"
+    why = f"괴리율 {gap:+.2f}%, 평소 범위({lo:+.1f} ~ {hi:+.1f}%) 안이에요."
 flags = core.cause_flags(r)
+sig_def = [("매수 쏠림", "매수 쏠림"), ("거래량 급증", "거래량"), ("가격 출렁임", "가격 변동 폭"), ("LP 공급 부족", "LP 설정")]
+chips = "".join(f'<span class="cz{" on" if flags[k] else ""}">{nm}</span>' for nm, k in sig_def)
+src = "저장된 데이터" if offline or err else "KRX"
+html(f"""
+<div class="note-card">
+  <div class="nc-top"><span>포착증권 ETF 노트</span><span class="num">{last_day:%Y.%m.%d} 장마감 · {src}</span></div>
+  <div class="nc-head"><div><div class="nc-name">{escape(ETF_NAME)}</div><div class="nc-code">{code}</div></div>
+    <div class="nc-op"><span class="stamp" style="color:{oc};border-color:{oc}">{op}</span><small>{act}</small></div></div>
+  <div class="nc-why">{why}</div>
+  <div class="nc-nums num">
+    <div><span>시장가격</span><b>{px:,.0f}</b></div>
+    <div><span>NAV</span><b>{nav:,.0f}</b></div>
+    <div><span>괴리율</span><b style="color:{color_of(gap)}">{gap:+.2f}%</b></div>
+  </div>
+  <div class="nc-sig"><span class="nc-sl">괴리 신호</span>{chips}</div>
+</div>""")
+
+# ---------------------------------------------------------------- 주문 체크 (모의 주문 + 적정 매수가)
+def tick_floor(v):
+    u = 5 if v >= 2000 else 1          # ETF 호가 단위
+    return int(v // u * u)
 
 
-def lp_text(r):
-    a, b = r["좌수변화"], r["좌수변화_다음날"]
-    if pd.isna(a):
-        return "–"
-    s = f"상장좌수 오늘 {a:+.2f}%"
-    if pd.notna(b):
-        s += f", 다음 날 {b:+.2f}%"
-    return s
+fair = tick_floor(nav * (1 + hi / 100)) if pd.notna(hi) else None
+html('<div class="band"></div><h3 class="sec">주문 체크</h3>')
+oa, ob, oc2 = st.container(key="order").columns([1.4, 1, 1])
+amt = oa.number_input("주문 금액 (만 원)", min_value=1, max_value=100000, value=500, step=50, key="amt")
+buy = ob.button("매수", type="primary", use_container_width=True, key="buy")
+sell = oc2.button("매도", type="primary", use_container_width=True, key="sell")
+extra = amt * 10000 * gap / (100 + gap)
+if fair:
+    ok = px <= fair
+    html(f'<div class="fair num"><span>적정 매수가</span><b>{fair:,}원 이하</b>'
+         f'<em>{"현재가가 적정 매수가 안이에요" if ok else f"현재가보다 {px - fair:,.0f}원 낮게 지정가 주문"}</em></div>')
 
 
-rows_c = [
-    ("시장 수급", "매수 쏠림",
-     "–" if pd.isna(r["초과상승"]) else f"가격 {r['가격등락']:+.2f}%, NAV {r['NAV등락']:+.2f}%",
-     (f"가격이 NAV보다 {r['초과상승']:.1f}%p 강했어요. 사려는 쪽이 몰렸다는 뜻이에요" if flags["매수 쏠림"]
-      else "가격과 NAV가 비슷하게 움직였어요")),
-    ("거래량", "거래량",
-     "–" if pd.isna(r["거래량배수"]) else f"평소의 {r['거래량배수']:.1f}배",
-     "평소보다 많이 거래됐어요" if flags["거래량"] else "평소 수준이에요"),
-    ("호가 상황", "가격 변동 폭",
-     "–" if pd.isna(r["변동폭배수"]) else f"하루 폭 {r['변동폭']:.1f}% (평소의 {r['변동폭배수']:.1f}배)",
-     "호가가 얇았을 수 있어요" if flags["가격 변동 폭"] else "평소 수준이에요"),
-    ("LP 활동", "LP 설정",
-     lp_text(r),
-     ("괴리가 높은데 새로 만든 주식이 없어요" if flags["LP 설정"]
-      else "새 주식을 만들어 공급했어요" if (r["좌수변화"] > 0 or (pd.notna(r["좌수변화_다음날"]) and r["좌수변화_다음날"] > 0))
-      else "괴리가 낮아 설정이 필요 없었어요")),
-]
-body = ""
-for name, key, val, msg in rows_c:
-    on = flags[key]
-    pill = f'<span class="badge {"risk" if on else "ok"}">{"신호" if on else "보통"}</span>'
-    body += (f'<tr><td class="k">{name}<div class="sub2">{msg}</div></td>'
-             f'<td class="v num">{val}<div class="sub2">{pill}</div></td></tr>')
-n_on = sum(flags.values())
-lead = (f"이날 괴리율은 {r['괴리율']:+.2f}%로 "
-        + ("위험일이었어요. " if r["위험일"] else "평소 범위 안이었어요. ")
-        + (f"네 가지 중 {n_on}가지 신호가 함께 나타났어요." if n_on else "함께 나타난 신호는 없어요."))
-st.markdown(f'<div class="say2">{lead}</div><table class="info">{body}</table>'
-            '<div class="note">KRX 일별 데이터에는 투자자별 매매와 호가창이 없어서, 같은 날의 가격·NAV·고가·저가·'
-            '상장좌수로 대신 쟀어요. 신호가 함께 나타났다는 뜻이지 원인이라고 단정할 수는 없어요.</div>',
-            unsafe_allow_html=True)
-
-# ---------------------------------------------------------------- 위험일 내역
-st.markdown(f'<h3 class="sec">위험일 내역</h3>', unsafe_allow_html=True)
-if yr_risk.empty:
-    st.markdown('<div class="note">최근 1년 동안 위험일이 없었어요.</div>', unsafe_allow_html=True)
-else:
-    body = ""
-    for _, r in yr_risk.iloc[::-1].iterrows():
-        save = -r["괴리변화1"]          # 하루 기다렸다면 덜 낸 프리미엄(%p)
-        nxt = r["괴리율"] + r["괴리변화1"]
-        body += (f'<tr><td class="num">{r["일자"]:%Y.%m.%d}</td>'
-                 f'<td class="num" style="color:{RISK}">{r["괴리율"]:+.2f}%</td>'
-                 f'<td class="num">{signed(nxt, "%")}</td>'
-                 f'<td class="num">{"–" if pd.isna(save) else f"{save:+.2f}%p"}</td></tr>')
-    saves = -yr_risk["괴리변화1"].dropna()
-    lead = (f'위험일에 바로 사지 않고 <b>하루만 기다렸다면</b> 평균 <b>{saves.mean():.2f}%p</b> 덜 비싸게 살 수 있었어요 '
-            f'({len(saves)}번 중 {(saves > 0).sum()}번 더 쌌음).') if len(saves) else ""
-    st.markdown(f'<div class="say2">{lead}</div>'
-                f'<table class="hist"><tr><th>날짜</th><th>그날</th><th>다음 날</th><th>아낀 몫</th></tr>{body}</table>'
-                f'<div class="note">최근 1년. 그날·다음 날은 괴리율, 아낀 몫은 하루 기다렸다면 프리미엄을 얼마나 덜 냈을지(그날 − 다음 날)예요. '
-                f'그사이 시장 자체가 움직이는 효과는 NAV에 반영되므로 빼고 봤어요.</div>', unsafe_allow_html=True)
-
-# ---------------------------------------------------------------- 원인 분석 (1년)
-normal = yr[~yr["위험일"] & yr["Z"].notna()]
-st.markdown('<h3 class="sec">최근 1년, 위험일엔 어떤 신호가 많았나</h3>', unsafe_allow_html=True)
-if len(yr_risk) < 2:
-    st.markdown('<div class="note">위험일이 2일 이상 있어야 비교할 수 있어요.</div>', unsafe_allow_html=True)
-else:
-    fl_r = pd.DataFrame([core.cause_flags(x) for _, x in yr_risk.iterrows()])
-    fl_n = pd.DataFrame([core.cause_flags(x) for _, x in normal.iterrows()])
-    mets = {"매수 쏠림": "초과상승", "거래량": "거래량배수", "가격 변동 폭": "변동폭배수", "LP 설정": "좌수변화"}
-    labels = {"매수 쏠림": "시장 수급", "거래량": "거래량", "가격 변동 폭": "호가 상황", "LP 설정": "LP 공급 부족"}
-    body = ""
-    for k in mets:
-        a1, b1 = int(fl_r[k].sum()), int(len(fl_r) - fl_r[k].sum())
-        a2, b2 = int(fl_n[k].sum()), int(len(fl_n) - fl_n[k].sum())
-        p = stats.fisher_exact([[a1, b1], [a2, b2]], alternative="greater").pvalue
-        body += (f'<tr><td>{labels[k]}</td><td class="num">{fl_r[k].mean() * 100:.0f}%</td>'
-                 f'<td class="num">{fl_n[k].mean() * 100:.0f}%</td>'
-                 f'<td>{"있음" if p < 0.05 else "없음"}</td></tr>')
-    st.markdown(f'<table class="hist"><tr><th>신호</th><th>위험일</th><th>평소</th><th>뚜렷한 차이</th></tr>{body}</table>'
-                f'<div class="note">위험일 {len(yr_risk)}일과 평소 {len(normal)}일 중 신호가 뜬 날의 비율이에요. '
-                '뚜렷한 차이는 위험일에 신호가 더 자주 떴는지 Fisher 정확검정으로 확인해 p &lt; 0.05일 때 "있음"이에요. '
-                '시장 수급 신호는 "괴리가 가격이 뛰어서 생겼나, NAV가 떨어져서 생겼나"를 가르는 것이라 '
-                '위험일에 높게 나오는 게 자연스러워요.</div>',
-                unsafe_allow_html=True)
-
-# ---------------------------------------------------------------- 레버리지 전체 vs 일반 ETF
-U = universe(last_day, core.ENGINE_VERSION)
-st.markdown('<h3 class="sec">레버리지 ETF 전체로 넓혀 보면</h3>', unsafe_allow_html=True)
-keys = ["매수 쏠림", "거래량", "가격 변동 폭", "LP 설정"]
-lab = {"매수 쏠림": "시장 수급", "거래량": "거래량", "가격 변동 폭": "호가 상황", "LP 설정": "LP 공급 부족"}
-stat = {}
-for lev in (True, False):
-    g = U[U["레버리지"] == lev]
-    rr, nn = g[g["위험일"]], g[~g["위험일"] & g["Z"].notna()]
-    stat[lev] = (g["종목코드"].nunique(), len(rr), rr["괴리율"].mean(), {k: (rr["신호_" + k].mean() * 100, nn["신호_" + k].mean() * 100) for k in keys})
-body = "".join(f'<tr><td>{lab[k]}</td><td class="num">{stat[True][3][k][0]:.0f}% / {stat[True][3][k][1]:.0f}%</td>'
-               f'<td class="num">{stat[False][3][k][0]:.0f}% / {stat[False][3][k][1]:.0f}%</td></tr>' for k in keys)
-st.markdown(f'<table class="hist"><tr><th>신호 (위험일 / 평소)</th><th>레버리지 {stat[True][0]}개</th>'
-            f'<th>일반 {stat[False][0]:,}개</th></tr>{body}'
-            f'<tr><td>위험일 평균 괴리율</td><td class="num">{stat[True][2]:+.2f}%</td>'
-            f'<td class="num">{stat[False][2]:+.2f}%</td></tr></table>'
-            f'<div class="note">최근 1년 상장 ETF 전체를 같은 기준으로 계산했어요. 레버리지 ETF의 위험일 {stat[True][1]:,}일, '
-            f'일반 ETF의 위험일 {stat[False][1]:,}일이에요. 이름에 "레버리지"나 "2X"가 들어간 ETF를 레버리지로 묶었어요.</div>',
-            unsafe_allow_html=True)
-
-# ---------------------------------------------------------------- 오늘 전체 ETF 중 위험일
-today = U[(U["일자"] == last_day) & U["위험일"] & (U["괴리율"] >= 0.5) & (U["거래량"] > 0)]
-today = today[~today["NAV주도"]].sort_values("괴리율", ascending=False)
-st.markdown(f'<h3 class="sec">오늘 위험일인 ETF</h3>', unsafe_allow_html=True)
-n_all = int((U["일자"] == last_day).sum())
-if today.empty:
-    st.markdown(f'<div class="note">{last_day:%Y.%m.%d} 기준 {n_all:,}개 중 위험일인 ETF가 없어요.</div>',
-                unsafe_allow_html=True)
-else:
-    st.markdown(f'<div class="say2">{last_day:%Y.%m.%d} 기준 {n_all:,}개 중 {len(today)}개예요. '
-                '괴리율 0.5% 이상만 보여 줘요. 누르면 그 종목 화면으로 바뀌어요.</div>', unsafe_allow_html=True)
-    for _, x in today.head(8).iterrows():
-        sig_names = [lab[k] for k in keys if x["신호_" + k]]
-        label = f"{x['종목명']}   괴리율 {x['괴리율']:+.2f}%" + (f"   신호: {', '.join(sig_names)}" if sig_names else "")
-        if st.button(label, key=f"go_{x['종목코드']}", use_container_width=True):
-            st.session_state.goto = x["종목코드"]
+@st.dialog("주문 확인")
+def confirm(side):
+    if side == "매도":
+        if pd.notna(lo) and gap < lo:
+            html(f'<div class="dlg-w" style="color:{DOWN}">저평가 구간 매도 주의</div>'
+                 f'<div class="dlg-t">괴리율이 <b>{gap:+.2f}%</b>예요. {amt:,}만 원어치를 지금 팔면 실제 가치보다 '
+                 f'<b>약 {abs(extra):,.0f}원</b> 덜 받아요. 급하지 않다면 괴리가 줄어든 뒤 파는 게 유리해요.</div>')
+        else:
+            html(f'<div class="dlg-ok">괴리 부담이 크지 않아요</div>'
+                 f'<div class="dlg-t">괴리율 {gap:+.2f}%예요. 지금 팔아도 실제 가치와 큰 차이가 없어요.</div>')
+        if st.button("확인", type="primary", use_container_width=True):
+            st.session_state.toast = "모의 주문이에요. 실제 주문은 나가지 않아요."
             st.rerun()
+        return
+    if r["위험일"]:
+        html(f'<div class="dlg-w">고평가 구간 매수 주의</div>'
+             f'<div class="dlg-t">{escape(ETF_NAME)}의 괴리율이 <b>{gap:+.2f}%</b>예요. '
+             f'{amt:,}만 원을 지금 가격에 사면 실제 가치보다 <b>약 {extra:,.0f}원</b>을 더 내요.</div>'
+             + (f'<div class="dlg-f num">적정 매수가 <b>{fair:,}원</b> 이하로 지정가 주문을 권해요.</div>' if fair else ""))
+    else:
+        html(f'<div class="dlg-ok">괴리 부담이 크지 않아요</div>'
+             f'<div class="dlg-t">괴리율 {gap:+.2f}%, 평소 범위 안이에요. {amt:,}만 원 기준 차이는 약 {abs(extra):,.0f}원이에요.</div>')
+    c1, c2 = st.columns(2)
+    if c1.button("지정가로 바꾸기" if r["위험일"] else "취소", use_container_width=True):
+        st.session_state.toast = "모의 주문이에요. 실제 주문은 나가지 않아요."
+        st.rerun()
+    if c2.button("그래도 매수" if r["위험일"] else "매수", type="primary", use_container_width=True):
+        st.session_state.toast = "모의 주문이에요. 실제 주문은 나가지 않아요."
+        st.rerun()
 
-with st.expander("판정 기준 바꾸기"):
-    st.slider("평소 범위를 정하는 기간 (거래일)", 10, 60, core.WINDOW, step=5, key="window",
-              help="짧으면 작은 변화에도 위험일이 많이 잡히고, 길면 서서히 커지는 괴리를 늦게 잡아요. 기본값은 20일이에요.")
-    st.markdown(
-        '<div class="note">괴리율 = (종가 − NAV) ÷ NAV × 100<br>'
-        '평소 범위 = 그날을 뺀 직전 기간 괴리율의 평균 ± 표준편차 2배<br>'
-        '위험일 = 괴리율이 양수이면서 평소 범위 위쪽을 넘은 날 (Z &gt; 2)<br>'
-        '원인 신호: 매수 쏠림 = 가격 등락률 − NAV 등락률 ≥ 1%p, 거래량 = 직전 평균의 1.5배 이상, '
-        '호가 상황 = 하루 (고가 − 저가) ÷ 종가가 직전 평균의 1.5배 이상, '
-        'LP 공급 부족 = 괴리율이 양수인데 그날과 다음 날 모두 상장좌수가 늘지 않음<br>'
-        '데이터: KRX 공식 Open API ETF 일별매매정보. 휴장일 빈 행과 거래량 0인 날은 판정에서 뺐어요.<br>'
-        '인터넷이 안 될 때는 주소 끝에 ?offline=1 을 붙이면 저장된 데이터로 열려요.</div>', unsafe_allow_html=True)
 
-st.markdown('<div class="foot">포착증권은 ENG3510 인공지능을 위한 데이터 분석 수업 프로젝트를 위해 만든 가상 서비스이며, '
-            '실제 증권사가 아닙니다. 투자 권유가 아니며, 데이터는 KRX 공식 Open API의 일별 장 마감 값입니다.</div>',
-            unsafe_allow_html=True)
+if buy:
+    confirm("매수")
+if sell:
+    confirm("매도")
+if "toast" in st.session_state:
+    st.toast(st.session_state.pop("toast"))
+
+# ---------------------------------------------------------------- 1년 차트
+saves = -yr_risk["괴리변화1"].dropna()
+hit = f'{(saves > 0).mean() * 100:.0f}%' if len(saves) else "–"
+html(f'<div class="band"></div><div class="sec-row"><h3 class="sec">1년 차트</h3>'
+     f'<span class="kpi">고평가 {len(yr_risk)}회 · 다음 날 괴리 축소 <b>{hit}</b></span></div>')
+price_chart(yr)
+
+# ---------------------------------------------------------------- 분석 근거 (접어 둠)
+U = universe(raw["일자"].max(), core.ENGINE_VERSION)
+with st.expander("분석 근거와 판정 기준"):
+    keys = ["매수 쏠림", "거래량", "가격 변동 폭", "LP 설정"]
+    lab = {"매수 쏠림": "매수 쏠림", "거래량": "거래량 급증", "가격 변동 폭": "가격 출렁임", "LP 설정": "LP 공급 부족"}
+    normal = yr[~yr["위험일"] & yr["Z"].notna()]
+    if len(yr_risk) >= 2:
+        fl_r = pd.DataFrame([core.cause_flags(x) for _, x in yr_risk.iterrows()])
+        fl_n = pd.DataFrame([core.cause_flags(x) for _, x in normal.iterrows()])
+        body = ""
+        for k in keys:
+            a1, b1 = int(fl_r[k].sum()), int(len(fl_r) - fl_r[k].sum())
+            a2, b2 = int(fl_n[k].sum()), int(len(fl_n) - fl_n[k].sum())
+            p = stats.fisher_exact([[a1, b1], [a2, b2]], alternative="greater").pvalue
+            body += (f'<tr><td>{lab[k]}</td><td class="num">{fl_r[k].mean() * 100:.0f}%</td>'
+                     f'<td class="num">{fl_n[k].mean() * 100:.0f}%</td><td>{"있음" if p < 0.05 else "없음"}</td></tr>')
+        html(f'<table class="hist"><tr><th>신호가 뜬 비율</th><th>고평가일</th><th>평소</th><th>차이</th></tr>{body}</table>')
+    stat = {}
+    for levv in (True, False):
+        g = U[U["레버리지"] == levv]
+        stat[levv] = (g["종목코드"].nunique(), g.loc[g["위험일"], "괴리율"].mean())
+    html(f'<table class="hist" style="margin-top:.8rem"><tr><th>전체 ETF 1년</th><th>레버리지 {stat[True][0]}개</th>'
+         f'<th>일반 {stat[False][0]:,}개</th></tr><tr><td>고평가일 평균 괴리율</td><td class="num">{stat[True][1]:+.2f}%</td>'
+         f'<td class="num">{stat[False][1]:+.2f}%</td></tr></table>')
+    st.slider("평소 범위를 정하는 기간 (거래일)", 10, 60, window, step=5, key="window_w",
+              on_change=lambda: st.session_state.update(window=st.session_state.window_w))
+    html('<div class="note">괴리율 = (시장가격 − NAV) ÷ NAV × 100<br>'
+         '고평가 = 괴리율이 양수이면서 직전 기간 평균 + 표준편차 2배를 넘은 날 (Z &gt; 2)<br>'
+         '매수 쏠림 = 가격 등락률 − NAV 등락률 ≥ 1%p · 거래량 급증 = 직전 평균의 1.5배 이상 · '
+         '가격 출렁임 = 하루 고저폭이 직전 평균의 1.5배 이상 · LP 공급 부족 = 괴리 양수인데 상장좌수 증가 없음<br>'
+         '데이터: KRX 공식 Open API ETF 일별매매정보 (장 마감 값, 실시간 아님)</div>')
+if err:
+    st.caption(err)
+
+html('<div class="foot">포착증권은 ENG3510 인공지능을 위한 데이터 분석 수업 프로젝트를 위해 만든 가상 서비스이며, '
+     '실제 증권사가 아닙니다. 의견은 괴리율만 본 참고 정보이며 투자 권유가 아닙니다.</div>')
