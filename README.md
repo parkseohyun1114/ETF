@@ -56,7 +56,7 @@ streamlit run app.py
 ```
 
 - 실행할 때마다 저장된 데이터(`data/etf_daily.parquet`, 2025-09-01부터) 뒤로 빠진 거래일만 KRX에서 받아 붙입니다.
-- **오프라인 백업 모드**: 주소 끝에 `?offline=1` 을 붙이면 KRX에 접속하지 않고 저장된 데이터로만 돌아갑니다. 인증키가 없거나 KRX 호출이 실패해도 자동으로 저장된 데이터로 실행합니다.
+- 인증키가 없거나 KRX 호출이 실패하면 자동으로 저장된 데이터로 실행합니다.
 - Streamlit Community Cloud 배포 시 앱 설정의 Secrets 에 `KRX_API_KEY = "..."` 를 넣습니다.
 
 ## 데이터 출처
