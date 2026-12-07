@@ -187,7 +187,9 @@ table.info td.v {{ text-align: right; color: {INK}; font-weight: 500; }}
 .fair em {{ font-style: normal; font-size: .78rem; color: {SUB}; }}
 .st-key-order [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; align-items: flex-end; gap: .5rem; }}
 .st-key-order [data-testid="stColumn"] {{ min-width: 0 !important; width: auto !important; flex: 1.5 1 0 !important; }}
-.st-key-order [data-testid="stColumn"]:nth-child(2) {{ flex: 1 1 0 !important; }}
+.st-key-order [data-testid="stColumn"]:nth-child(n+2) {{ flex: 1 1 0 !important; }}
+.st-key-sell button {{ background: {DOWN} !important; border-color: {DOWN} !important; height: 2.6rem; }}
+.st-key-sell button p {{ color: #fff !important; font-weight: 700; font-size: 1rem; }}
 .st-key-buy button {{ background: {RISK} !important; border-color: {RISK} !important; height: 2.6rem; }}
 .st-key-buy button p {{ color: #fff !important; font-weight: 700; font-size: 1rem; }}
 .dlg-w {{ font-size: 1.15rem; font-weight: 700; color: {RISK}; margin-bottom: .4rem; }}
@@ -251,92 +253,37 @@ def color_of(v):
 
 
 
-def gap_chart(t, days, focus=None, h=430):
-    """보고서식 2단 차트: 위 = 종가·NAV(위험일 띠·주의일), 아래 = 괴리율과 평소 범위. focus = 강조할 날."""
-    risk, warn = t[t["위험일"]], t[t["주의일"]]
-    span = (t["일자"].max() - t["일자"].min()).days
-    bw = max(0.6, span / 160)
-    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.58, 0.42], vertical_spacing=0.07,
-                        subplot_titles=("종가와 NAV (원)", "괴리율과 평소 범위 (%)"))
+def price_chart(t, h=330):
+    """종가·NAV 선 + 위험일(빨간 점·세로 띠) + 주의일(주황 동그라미), 오른쪽 끝에 마지막 값. 증권사 차트처럼 단순하게."""
+    risk = t[t["위험일"]]
+    warn = t[(~t["위험일"]) & (t["괴리율"] > 0) & (t["Z"] > 1.5)]
+    fig = go.Figure()
     for d in risk["일자"]:
-        fig.add_shape(type="rect", xref="x", yref="paper", x0=d - timedelta(days=bw), x1=d + timedelta(days=bw),
-                      y0=0, y1=1, fillcolor=RISK, opacity=0.10, line_width=0, layer="below")
-    if focus is not None:
-        fig.add_shape(type="rect", xref="x", yref="paper", x0=focus - timedelta(days=bw * 1.6),
-                      x1=focus + timedelta(days=bw * 1.6), y0=0, y1=1, fillcolor=RISK, opacity=0.22, line_width=0, layer="below")
-        fig.add_annotation(x=focus, xref="x", yref="paper", y=1.0, text=f"{focus:%m.%d}", showarrow=False, yshift=10,
-                           font=dict(color=RISK, size=11))
-    fig.add_trace(go.Scatter(x=t["일자"], y=t["NAV"], name="NAV", line=dict(color=NAVG, width=1.3, dash="dot"),
-                             hovertemplate="NAV %{y:,.0f}원<extra></extra>"), 1, 1)
+        fig.add_shape(type="rect", xref="x", yref="paper", x0=d - timedelta(days=1.2), x1=d + timedelta(days=1.2),
+                      y0=0, y1=1, fillcolor=RISK, opacity=0.08, line_width=0, layer="below")
+    fig.add_trace(go.Scatter(x=t["일자"], y=t["NAV"], name="NAV", line=dict(color=NAVG, width=1.4),
+                             hovertemplate="NAV %{y:,.0f}원<extra></extra>"))
     fig.add_trace(go.Scatter(x=t["일자"], y=t["종가"], name="종가", line=dict(color=DOWN, width=1.8),
-                             hovertemplate="종가 %{y:,.0f}원<extra></extra>"), 1, 1)
-    fig.add_trace(go.Scatter(x=risk["일자"], y=risk["종가"], name="위험일", mode="markers",
-                             marker=dict(color=RISK, size=9, line=dict(color="#fff", width=1.5)), hoverinfo="skip"), 1, 1)
-    fig.add_trace(go.Scatter(x=warn["일자"], y=warn["종가"], name="주의일", mode="markers",
-                             marker=dict(color="#fff", size=8, line=dict(color=WARN, width=2)), hoverinfo="skip"), 1, 1)
-    # 아래: 괴리율
-    fig.add_trace(go.Scatter(x=t["일자"], y=t["상한"], line=dict(width=0), hoverinfo="skip", showlegend=False), 2, 1)
-    fig.add_trace(go.Scatter(x=t["일자"], y=t["하한"], line=dict(width=0), fill="tonexty", fillcolor="rgba(30,95,209,0.10)",
-                             name="평소 범위", customdata=t["상한"],
-                             hovertemplate="평소 범위 %{y:+.2f}% ~ %{customdata:+.2f}%<extra></extra>"), 2, 1)
-    fig.add_trace(go.Scatter(x=t["일자"], y=t["괴리율"], name="괴리율", line=dict(color=INK, width=1.4), showlegend=False,
-                             hovertemplate="괴리율 %{y:+.2f}%<extra></extra>"), 2, 1)
-    fig.add_trace(go.Scatter(x=risk["일자"], y=risk["괴리율"], mode="markers", showlegend=False,
-                             marker=dict(color=RISK, size=8, line=dict(color="#fff", width=1.5)), hoverinfo="skip"), 2, 1)
-    fig.add_trace(go.Scatter(x=warn["일자"], y=warn["괴리율"], mode="markers", showlegend=False,
-                             marker=dict(color="#fff", size=7, line=dict(color=WARN, width=2)), hoverinfo="skip"), 2, 1)
-    fig.add_hline(y=0, line_color="#C4C8CD", line_width=1, row=2, col=1)
+                             customdata=t["괴리율"], hovertemplate="종가 %{y:,.0f}원 · 괴리율 %{customdata:+.2f}%<extra></extra>"))
+    fig.add_trace(go.Scatter(x=risk["일자"], y=risk["종가"], mode="markers", name="고평가",
+                             marker=dict(color=RISK, size=9, line=dict(color="#fff", width=1.5)), hoverinfo="skip"))
+    fig.add_trace(go.Scatter(x=warn["일자"], y=warn["종가"], mode="markers", name="주의",
+                             marker=dict(color="#fff", size=8, line=dict(color=WARN, width=1.8)), hoverinfo="skip"))
     e = t.iloc[-1]
-    fig.add_annotation(x=e["일자"], y=e["종가"], text=f"종가 {e['종가']:,.0f}", xanchor="left", showarrow=False,
-                       xshift=4, yshift=8, font=dict(color=DOWN, size=11), row=1, col=1)
-    fig.add_annotation(x=e["일자"], y=e["NAV"], text=f"NAV {e['NAV']:,.0f}", xanchor="left", showarrow=False,
-                       xshift=4, yshift=-8, font=dict(color=NAVG, size=11), row=1, col=1)
-    fig.add_annotation(x=e["일자"], y=e["괴리율"], text=f"{e['괴리율']:+.2f}%", xanchor="left", showarrow=False,
-                       xshift=4, font=dict(color=INK, size=11), row=2, col=1)
-    fig.update_layout(height=h, margin=dict(l=0, r=58, t=28, b=0), plot_bgcolor="white", paper_bgcolor="white",
-                      hovermode="x unified", font=dict(family="Noto Sans KR, sans-serif", size=11, color=SUB),
-                      showlegend=False)
-    for a in fig.layout.annotations[:2]:
-        a.update(x=0, xanchor="left", font=dict(size=11, color=SUB))
-    fig.update_xaxes(showgrid=False, linecolor=LINE, tickformat="%m.%d" if days and days <= 182 else "%y.%m",
-                     range=[t["일자"].min() - timedelta(days=bw), t["일자"].max() + timedelta(days=bw)])
-    fig.update_yaxes(gridcolor="#F3F4F6", side="left", zeroline=False)
-    fig.update_yaxes(tickformat=",", row=1, col=1)
-    fig.update_yaxes(ticksuffix="%", row=2, col=1)
-    html(f'<div class="lg"><i style="background:{DOWN}"></i>종가<i class="dash" style="border-color:{NAVG}"></i>NAV'
-         f'<i class="dot" style="background:{RISK}"></i>위험일<i class="ring" style="border-color:{WARN}"></i>주의일'
-         f'<i class="box"></i>평소 범위</div>')
+    hi_lab = e["종가"] >= e["NAV"]
+    fig.add_annotation(x=e["일자"], y=e["종가"], text=f"<b>종가 {e['종가']:,.0f}</b>", xanchor="left", showarrow=False,
+                       xshift=4, yshift=8 if hi_lab else -8, font=dict(color=DOWN, size=11))
+    fig.add_annotation(x=e["일자"], y=e["NAV"], text=f"<b>NAV {e['NAV']:,.0f}</b>", xanchor="left", showarrow=False,
+                       xshift=4, yshift=-8 if hi_lab else 8, font=dict(color=NAVG, size=11))
+    fig.update_layout(height=h, margin=dict(l=0, r=70, t=8, b=0), plot_bgcolor="white", paper_bgcolor="white",
+                      showlegend=False, hovermode="x unified",
+                      font=dict(family="Noto Sans KR, sans-serif", size=11, color=SUB))
+    fig.update_xaxes(showgrid=False, showline=False, ticks="", tickformat="%-m월", dtick="M2",
+                     range=[t["일자"].min() - timedelta(days=2), t["일자"].max() + timedelta(days=2)])
+    fig.update_yaxes(gridcolor="#EEF0F3", tickformat=",", zeroline=False, nticks=5)
     st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-
-
-
-
-SP, SN, SR, SI = "#9AA6BA", "#C9D1DD", "#D1495B", "#13213B"   # 보고서 막대 색: 할증·할인·위험일·강조
-
-
-def gap_strip(t, h=210):
-    """보고서 첫 장의 1년 괴리율 막대: 축 숫자 없이 0선, 위험일만 빨강, 마지막 날 강조."""
-    t = t.copy()
-    t["x"] = t["일자"].dt.strftime("%y.%m.%d")
-    col = np.where(t["위험일"], SR, np.where(t["괴리율"] >= 0, SP, SN)).astype(object)
-    col[-1] = SI
-    fig = go.Figure(go.Bar(x=t["x"], y=t["괴리율"], marker=dict(color=col, line_width=0),
-                           hovertemplate="%{x}<br>괴리율 %{y:+.2f}%<extra></extra>"))
-    fig.add_hline(y=0, line_color=SI, line_width=1)
-    e = t.iloc[-1]
-    fig.add_annotation(x=e["x"], y=e["괴리율"], text=f"오늘 {e['괴리율']:+.2f}%", showarrow=False, xanchor="right",
-                       yshift=12 if e["괴리율"] >= 0 else -12, font=dict(color=SI, size=11))
-    months = t.groupby(t["일자"].dt.to_period("M"))["x"].first().iloc[1:]
-    months = months.iloc[::2] if len(months) > 7 else months
-    fig.update_layout(height=h, margin=dict(l=0, r=0, t=14, b=0), plot_bgcolor="white", paper_bgcolor="white",
-                      showlegend=False, bargap=0.25, hovermode="closest",
-                      font=dict(family="Noto Sans KR, sans-serif", size=11, color="#566177"))
-    fig.update_xaxes(type="category", showgrid=False, showline=False, ticks="", tickvals=list(months.values),
-                     ticktext=[f"{int(v[3:5])}월" for v in months.values])
-    fig.update_yaxes(visible=False)
-    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-    html(f'<div class="lg"><i class="box" style="background:{SR}"></i>고평가 신호일'
-         f'<i class="box" style="background:{SP}"></i>할증 (가격 &gt; NAV)<i class="box" style="background:{SN}"></i>할인 (가격 &lt; NAV)</div>')
+    html(f'<div class="lg"><i style="background:{DOWN}"></i>종가<i style="background:{NAVG}"></i>NAV'
+         f'<i class="dot" style="background:{RISK}"></i>고평가<i class="ring" style="border-color:{WARN}"></i>주의</div>')
 
 
 # ---------------------------------------------------------------- 상단 바 · 종목 검색
@@ -409,9 +356,10 @@ def tick_floor(v):
 
 fair = tick_floor(nav * (1 + hi / 100)) if pd.notna(hi) else None
 html('<div class="band"></div><h3 class="sec">주문 체크</h3>')
-oa, ob = st.container(key="order").columns([1.5, 1])
+oa, ob, oc2 = st.container(key="order").columns([1.4, 1, 1])
 amt = oa.number_input("주문 금액 (만 원)", min_value=1, max_value=100000, value=500, step=50, key="amt")
 buy = ob.button("매수", type="primary", use_container_width=True, key="buy")
+sell = oc2.button("매도", type="primary", use_container_width=True, key="sell")
 extra = amt * 10000 * gap / (100 + gap)
 if fair:
     ok = px <= fair
@@ -420,7 +368,19 @@ if fair:
 
 
 @st.dialog("주문 확인")
-def confirm():
+def confirm(side):
+    if side == "매도":
+        if pd.notna(lo) and gap < lo:
+            html(f'<div class="dlg-w" style="color:{DOWN}">저평가 구간 매도 주의</div>'
+                 f'<div class="dlg-t">괴리율이 <b>{gap:+.2f}%</b>예요. {amt:,}만 원어치를 지금 팔면 실제 가치보다 '
+                 f'<b>약 {abs(extra):,.0f}원</b> 덜 받아요. 급하지 않다면 괴리가 줄어든 뒤 파는 게 유리해요.</div>')
+        else:
+            html(f'<div class="dlg-ok">괴리 부담이 크지 않아요</div>'
+                 f'<div class="dlg-t">괴리율 {gap:+.2f}%예요. 지금 팔아도 실제 가치와 큰 차이가 없어요.</div>')
+        if st.button("확인", type="primary", use_container_width=True):
+            st.session_state.toast = "모의 주문이에요. 실제 주문은 나가지 않아요."
+            st.rerun()
+        return
     if r["위험일"]:
         html(f'<div class="dlg-w">고평가 구간 매수 주의</div>'
              f'<div class="dlg-t">{escape(ETF_NAME)}의 괴리율이 <b>{gap:+.2f}%</b>예요. '
@@ -439,16 +399,18 @@ def confirm():
 
 
 if buy:
-    confirm()
+    confirm("매수")
+if sell:
+    confirm("매도")
 if "toast" in st.session_state:
     st.toast(st.session_state.pop("toast"))
 
-# ---------------------------------------------------------------- 1년 괴리율 막대
+# ---------------------------------------------------------------- 1년 차트
 saves = -yr_risk["괴리변화1"].dropna()
 hit = f'{(saves > 0).mean() * 100:.0f}%' if len(saves) else "–"
-html(f'<div class="band"></div><div class="sec-row"><h3 class="sec">1년 괴리율</h3>'
-     f'<span class="kpi">고평가 신호 {len(yr_risk)}회 · 다음 날 괴리 축소 <b>{hit}</b></span></div>')
-gap_strip(yr)
+html(f'<div class="band"></div><div class="sec-row"><h3 class="sec">1년 차트</h3>'
+     f'<span class="kpi">고평가 {len(yr_risk)}회 · 다음 날 괴리 축소 <b>{hit}</b></span></div>')
+price_chart(yr)
 
 # ---------------------------------------------------------------- 분석 근거 (접어 둠)
 U = universe(raw["일자"].max(), core.ENGINE_VERSION)
