@@ -5,8 +5,6 @@
 ETF를 고르면 지금 가격이 실제 가치(NAV)보다 비싼지(고평가·적정·저평가) 알려 주고, 고평가일 때 매수를 누르면 경고하는 웹 서비스입니다.
 
 - 웹 서비스: https://etf-alarm.streamlit.app
-- 결과보고서: [docs/결과보고서.pdf](docs/결과보고서.pdf)
-- 발표자료: [docs/발표자료.pdf](docs/발표자료.pdf)
 
 ## 문제
 
@@ -116,6 +114,5 @@ streamlit run app.py
 | `data/etf_daily.parquet` | 전체 ETF 일별 종가·NAV·거래량 (2025-09-01~) |
 | `data/check_snapshot.parquet` | 검증용 KRX 원본 응답 1일치 |
 | `analysis/` | 이전 과제 분석 스크립트와 4종 데이터, 이벤트 스터디 결과 |
-| `docs/` | 결과보고서와 발표자료 PDF |
 
 > 포착증권은 ENG3510 수업 프로젝트를 위해 만든 가상 증권사이며 실제 금융회사가 아닙니다. 투자 권유가 아닙니다.
