@@ -185,6 +185,7 @@ table.info td.v {{ text-align: right; color: {INK}; font-weight: 500; }}
 .fair span {{ color: {SUB}; }}
 .fair b {{ font-size: 1.05rem; color: {INK}; }}
 .fair em {{ font-style: normal; font-size: .78rem; color: {SUB}; }}
+.fair.lim b {{ color: #2E7D4F; }}
 .st-key-order [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; align-items: flex-end; gap: .5rem; }}
 .st-key-order [data-testid="stColumn"] {{ min-width: 0 !important; width: auto !important; flex: 1.5 1 0 !important; }}
 .st-key-order [data-testid="stColumn"]:nth-child(n+2) {{ flex: 1 1 0 !important; }}
@@ -362,6 +363,11 @@ if fair:
     ok = px <= fair
     html(f'<div class="fair num"><span>적정 매수가</span><b>{fair:,}원 이하</b>'
          f'<em>{"현재가가 적정 매수가 안이에요" if ok else f"현재가보다 {px - fair:,.0f}원 낮게 지정가 주문"}</em></div>')
+lim = st.session_state.get("limit")
+if lim and (lim["code"], lim["day"]) == (code, last_day):
+    save = lim["amt"] * 10000 * (lim["px"] - lim["fair"]) / lim["px"]
+    html(f'<div class="fair num lim"><span>지정가 주문(모의)</span><b>{lim["fair"]:,}원</b>'
+         f'<em>{lim["amt"]:,}만 원어치를 지금 가격보다 약 {save:,.0f}원 덜 내고 사요</em></div>')
 
 
 @st.dialog("주문 확인")
@@ -371,6 +377,10 @@ def confirm(side):
             html(f'<div class="dlg-w" style="color:{DOWN}">저평가 구간 매도 주의</div>'
                  f'<div class="dlg-t">괴리율이 <b>{gap:+.2f}%</b>예요. {amt:,}만 원어치를 지금 팔면 실제 가치보다 '
                  f'<b>약 {abs(extra):,.0f}원</b> 덜 받아요. 급하지 않다면 괴리가 줄어든 뒤 파는 게 유리해요.</div>')
+        elif r["위험일"]:
+            html(f'<div class="dlg-ok">고평가 구간 매도</div>'
+                 f'<div class="dlg-t">괴리율이 <b>{gap:+.2f}%</b>예요. {amt:,}만 원어치를 지금 팔면 실제 가치보다 '
+                 f'<b>약 {extra:,.0f}원</b> 더 받아요. 괴리는 보통 하루 만에 줄어서, 팔 계획이었다면 지금이 유리해요.</div>')
         else:
             html(f'<div class="dlg-ok">괴리 부담이 크지 않아요</div>'
                  f'<div class="dlg-t">괴리율 {gap:+.2f}%예요. 지금 팔아도 실제 가치와 큰 차이가 없어요.</div>')
@@ -388,7 +398,11 @@ def confirm(side):
              f'<div class="dlg-t">괴리율 {gap:+.2f}%, 평소 범위 안이에요. {amt:,}만 원 기준 차이는 약 {abs(extra):,.0f}원이에요.</div>')
     c1, c2 = st.columns(2)
     if c1.button("지정가로 바꾸기" if r["위험일"] else "취소", use_container_width=True):
-        st.session_state.toast = "모의 주문이에요. 실제 주문은 나가지 않아요."
+        if r["위험일"] and fair:
+            st.session_state.limit = {"code": code, "day": last_day, "fair": fair, "px": px, "amt": amt}
+            st.session_state.toast = f"지정가 {fair:,}원으로 바꿨어요. 모의 주문이라 실제 주문은 나가지 않아요."
+        else:
+            st.session_state.toast = "모의 주문이에요. 실제 주문은 나가지 않아요."
         st.rerun()
     if c2.button("그래도 매수" if r["위험일"] else "매수", type="primary", use_container_width=True):
         st.session_state.toast = "모의 주문이에요. 실제 주문은 나가지 않아요."
