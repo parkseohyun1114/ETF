@@ -12,7 +12,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-import core
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import core  # noqa: E402
 
 COST = 0.10   # 왕복 거래비용 가정(%p): 수수료 약 0.03% + 호가 차이 0.07%. 보수적으로 잡은 가정값.
 MAX_WAIT = 5  # 기다리는 최대 거래일

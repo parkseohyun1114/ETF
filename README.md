@@ -109,10 +109,10 @@ streamlit run app.py
 |---|---|
 | `app.py` | Streamlit 화면 |
 | `core.py` | 위험일 판정, 괴리 신호, 회귀 분석, 검증 엔진 |
-| `strategy.py` | 매수 타이밍·민감도 실험 |
 | `krx_api.py` | KRX Open API 호출, 인증키 읽기 |
 | `data/etf_daily.parquet` | 전체 ETF 일별 시장가격·NAV·거래량 (2025-09-01~) |
 | `data/check_snapshot.parquet` | 검증용 KRX 원본 응답 1일치 |
-| `analysis/` | 이전 과제 분석 스크립트와 4종 데이터, 이벤트 스터디 결과 |
+| `analysis/strategy.py` | 하루 기다리기·민감도(9가지 기준) 실험 |
+| `analysis/` 나머지 | 이전 과제 분석 스크립트와 4종 데이터, 이벤트 스터디 결과 (재현 검증용) |
 
 > 포착증권은 ENG3510 수업 프로젝트를 위해 만든 가상 증권사이며 실제 금융회사가 아닙니다. 투자 권유가 아닙니다.
