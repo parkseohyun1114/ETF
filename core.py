@@ -104,49 +104,8 @@ def add_signals(df: pd.DataFrame, window: int = WINDOW, z_th: float = Z_TH) -> p
     return df
 
 
-def is_halted(latest_row) -> bool:
-    return (latest_row["거래량"] or 0) == 0
-
-
 # ---------------------------------------------------------------- 화면 1: 오늘의 경보
-def scan(sig: pd.DataFrame, day=None) -> pd.DataFrame:
-    day = sig["일자"].max() if day is None else day
-    today = sig[sig["일자"] == day]
-    alarms = today[today["위험일"]].copy()
-    # 각 종목의 과거(최근 1년) 위험일 성적: 5일 뒤 괴리율이 줄어든 비율
-    hist = sig[(sig["일자"] < day) & (sig["일자"] >= day - pd.Timedelta(days=365)) & sig["위험일"]]
-    rec = hist.dropna(subset=["괴리변화5"]).groupby("종목코드").agg(
-        과거위험일=("위험일", "size"), 과거5일회복률=("괴리변화5", lambda s: (s < 0).mean() * 100))
-    alarms = alarms.join(rec, on="종목코드")
-    alarms["과거위험일"] = alarms["과거위험일"].fillna(0).astype(int)
-    return alarms.sort_values("Z", ascending=False)
-
-
-def scan_discount(sig: pd.DataFrame, day=None, min_gap=0.5) -> pd.DataFrame:
-    """할인일: 평소보다 유난히 싸게 거래된 ETF (Z < -2 이고 괴리율 < -min_gap)."""
-    day = sig["일자"].max() if day is None else day
-    t = sig[(sig["일자"] == day) & (sig["거래량"].fillna(0) > 0)]
-    return t[(t["Z"] < -Z_TH) & (t["괴리율"] <= -min_gap)].sort_values("Z")
-
-
-def pooled_stats(sig: pd.DataFrame, end, days=365) -> dict:
-    """전체 ETF를 합쳐서 본 위험일 이후 회귀 통계 (경보 화면의 '근거' 문장용)."""
-    w = sig[(sig["일자"] <= end) & (sig["일자"] > end - pd.Timedelta(days=days))]
-    r = w[w["위험일"]]
-    out = {"위험일수": int(len(r)), "종목수": int(r["종목코드"].nunique())}
-    for h in H:
-        x = r[f"괴리변화{h}"].dropna()
-        out[f"회복{h}"] = float((x < 0).mean() * 100) if len(x) else np.nan
-        out[f"n{h}"] = int(len(x))
-    return out
-
-
 # ---------------------------------------------------------------- 화면 2: 종목 분석
-def ticker_view(sig: pd.DataFrame, code: str, start, end) -> pd.DataFrame:
-    t = sig[sig["종목코드"] == code]
-    return t[(t["일자"] >= pd.Timestamp(start)) & (t["일자"] <= pd.Timestamp(end))].reset_index(drop=True)
-
-
 def event_study(t: pd.DataFrame) -> pd.DataFrame:
     """위험일 vs 평소(Z 계산 가능한 나머지 날) 비교표."""
     from scipy import stats

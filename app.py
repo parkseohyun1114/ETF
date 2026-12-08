@@ -7,10 +7,8 @@
 from datetime import timedelta
 from html import escape
 
-import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 import streamlit as st
 from scipy import stats
 
@@ -251,12 +249,6 @@ def signals(code: str, window: int) -> pd.DataFrame:
     return t
 
 
-def signed(v, unit="", d=2):
-    if pd.isna(v):
-        return "–"
-    return f"{v:+,.{d}f}{unit}"
-
-
 def color_of(v):
     return UP if v > 0 else DOWN if v < 0 else INK
 
@@ -309,15 +301,6 @@ code = st.selectbox("종목 검색", codes, key="code", label_visibility="collap
 if st.query_params.get("code") != code:
     st.query_params["code"] = code
     st.session_state.qp_used = code
-ETF_NAME = ETFS.get(code) or NAMES.get(code, code)
-window = st.session_state.get("window", core.WINDOW)
-t_all = signals(code, window)
-t_all["주의일"] = (~t_all["위험일"]) & (t_all["괴리율"] > 0) & (t_all["Z"] > 1.5)
-last_i = t_all.index[-1]
-last_day = t_all["일자"].max()
-yr = t_all[t_all["일자"] > last_day - timedelta(days=365)]
-yr_risk = yr[yr["위험일"]]
-
 ETF_NAME = ETFS.get(code) or NAMES.get(code, code)
 window = st.session_state.get("window", core.WINDOW)
 t_all = signals(code, window)
