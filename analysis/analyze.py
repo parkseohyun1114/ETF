@@ -1,3 +1,9 @@
+"""이전 과제(SKILL 보고서) 방식 재현: 4종 ETF의 위험일 수와 위험일 뒤 1·5·20일 회귀.
+
+실행: python analysis/analyze.py analysis/etf4_daily_20250925_20261118.csv
+결과: 보고서 기간 위험일 2차전지 10·반도체 8·방산 9일, events_full.csv(일별 계산 결과)
+risk_days_event_study.csv는 이 분석에서 위험일만 뽑아 둔 표다.
+"""
 import pandas as pd, numpy as np, sys
 from scipy import stats
 df = pd.read_csv(sys.argv[1], parse_dates=["일자"])

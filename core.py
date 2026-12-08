@@ -1,4 +1,4 @@
-"""괴리율 경보기의 분석 엔진.
+"""시장 왜곡 포착기의 분석 엔진.
 
 정의 (기말 프로젝트 보고서와 동일)
   괴리율 d(%) = (종가 - NAV) / NAV * 100
@@ -104,8 +104,7 @@ def add_signals(df: pd.DataFrame, window: int = WINDOW, z_th: float = Z_TH) -> p
     return df
 
 
-# ---------------------------------------------------------------- 화면 1: 오늘의 경보
-# ---------------------------------------------------------------- 화면 2: 종목 분석
+# ---------------------------------------------------------------- 위험일 뒤 회귀 분석 (보고서 2.1절)
 def event_study(t: pd.DataFrame) -> pd.DataFrame:
     """위험일 vs 평소(Z 계산 가능한 나머지 날) 비교표."""
     from scipy import stats
@@ -141,7 +140,7 @@ def recovery_path(t: pd.DataFrame, k_max: int = 20) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-# ---------------------------------------------------------------- 화면 3: 검증
+# ---------------------------------------------------------------- 검증 (analysis/verify.py에서 실행)
 SNAPSHOT = os.path.join(os.path.dirname(DATA), "check_snapshot.parquet")
 REPORT = {"412570": 10, "488080": 8, "0100K0": 9}   # 결과보고서의 위험일 수 (2025-11-04~2026-11-03)
 
@@ -179,7 +178,7 @@ def check_report(df_raw: pd.DataFrame) -> pd.DataFrame:
         s = add_signals(x)
         n = int(s["위험일"].sum())
         rows.append({"종목코드": code, "종목명": s["종목명"].iloc[-1], "거래일": len(s),
-                     "보고서 위험일": exp, "앱 재계산": n, "결과": "✅ 일치" if n == exp else "❌ 불일치"})
+                     "보고서 위험일": exp, "앱 재계산": n, "결과": "일치" if n == exp else "불일치"})
     return pd.DataFrame(rows)
 
 

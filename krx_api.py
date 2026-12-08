@@ -72,7 +72,7 @@ def _get(bas_dd: str, key: str) -> list[dict]:
 
 
 def fetch_day_raw(bas_dd: str, key: str) -> pd.DataFrame:
-    """KRX 응답 원본 그대로(문자열). 검증 화면에서 공시값과 대조할 때 쓴다."""
+    """KRX 응답 원본 그대로(문자열). 검증(analysis/verify.py)에서 공시값과 대조할 때 쓴다."""
     return pd.DataFrame(_get(bas_dd, key))
 
 
