@@ -230,7 +230,7 @@ NAMES = raw.sort_values("일자").groupby("종목코드")["종목명"].last()
 
 @st.cache_data(show_spinner="전체 ETF를 훑는 중…")
 def universe(last_day, engine_version: int):
-    """전체 ETF에 위험일·원인 신호를 계산한다 (오늘의 위험 ETF 목록, 레버리지 vs 일반 비교용)."""
+    """전체 ETF에 위험일·원인 신호를 계산한다 (분석 근거의 레버리지 vs 일반 비교용)."""
     sig = core.add_signals(raw)
     s = pd.concat([core.add_causes(t) for _, t in sig.groupby("종목코드")], ignore_index=True)
     s = s[s["일자"] > last_day - timedelta(days=365)].reset_index(drop=True)

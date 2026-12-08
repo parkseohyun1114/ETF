@@ -107,12 +107,21 @@ streamlit run app.py
 
 | 파일 | 내용 |
 |---|---|
-| `app.py` | Streamlit 화면 |
-| `core.py` | 위험일 판정, 괴리 신호, 회귀 분석, 검증 엔진 |
+| `app.py` | Streamlit 화면 (ETF 노트, 주문 체크·모의 계좌, 1년 차트, 분석 근거) |
+| `core.py` | 위험일 판정, 괴리 신호, 위험일 뒤 회귀 분석, 검증 함수 |
 | `krx_api.py` | KRX Open API 호출, 인증키 읽기 |
+| `requirements.txt` | 필요한 파이썬 패키지 |
+| `.streamlit/config.toml` | 화면 테마 설정 |
+| `.streamlit/secrets.toml.example` | 인증키 넣는 예시 (실제 키는 올리지 않음) |
 | `data/etf_daily.parquet` | 전체 ETF 일별 시장가격·NAV·거래량 (2025-09-01~) |
-| `data/check_snapshot.parquet` | 검증용 KRX 원본 응답 1일치 |
+| `data/check_snapshot.parquet` | 검증용 KRX 원본 응답 1일치 (2026.11.24) |
+| `analysis/verify.py` | 검증 다시 돌리기: 원자료 대조 100% 일치, 이전 과제 위험일 10·8·9일 재현 |
 | `analysis/strategy.py` | 하루 기다리기·민감도(9가지 기준) 실험 |
-| `analysis/` 나머지 | 이전 과제 분석 스크립트와 4종 데이터, 이벤트 스터디 결과 (재현 검증용) |
+| `analysis/analyze.py` | 이전 과제 방식 재현 분석 (4종 CSV 입력) |
+| `analysis/collect.py` | 4종 데이터를 KRX에서 다시 받는 스크립트 |
+| `analysis/etf4_daily_20250925_20261118.csv` | 이전 과제 4종 일별 데이터 |
+| `analysis/risk_days_event_study.csv` | 이전 과제 위험일별 1·5·20일 뒤 결과 |
+
+검증은 `python analysis/verify.py`로 다시 확인할 수 있습니다.
 
 > 포착증권은 ENG3510 수업 프로젝트를 위해 만든 가상 증권사이며 실제 금융회사가 아닙니다. 투자 권유가 아닙니다.
